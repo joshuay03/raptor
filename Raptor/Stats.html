@@ -6,7 +6,7 @@
 <title>
   Class: Raptor::Stats
   
-    &mdash; Documentation by YARD 0.9.45
+    &mdash; Documentation by YARD 0.9.46
   
 </title>
 
@@ -255,28 +255,6 @@ booted            uint8     1 byte
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#read-instance_method" title="#read (instance method)">#<strong>read</strong>(slot)  &#x21d2; Hash </a>
-    
-
-    
-  </span>
-  
-  
-  
-  
-  
-  
-  
-
-  
-    <span class="summary_desc"><div class='inline'><p>Reads stats for a worker slot from shared memory.</p></div></span>
-  
-</li>
-
-      
-        <li class="public ">
-  <span class="summary_signature">
-    
       <a href="#unmap-instance_method" title="#unmap (instance method)">#<strong>unmap</strong>  &#x21d2; void </a>
     
 
@@ -441,105 +419,6 @@ booted            uint8     1 byte
 
 <span class='kw'>def</span> <span class='id identifier rubyid_all'>all</span>
   <span class='lparen'>(</span><span class='int'>0</span><span class='op'>...</span><span class='ivar'>@num_workers</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_map'>map</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_index'>index</span><span class='op'>|</span> <span class='id identifier rubyid_read'>read</span><span class='lparen'>(</span><span class='id identifier rubyid_index'>index</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
-<span class='kw'>end</span></pre>
-    </td>
-  </tr>
-</table>
-</div>
-    
-      <div class="method_details ">
-  <h3 class="signature " id="read-instance_method">
-  
-    #<strong>read</strong>(slot)  &#x21d2; <tt>Hash</tt> 
-  
-
-  
-
-  
-</h3><div class="docstring">
-  <div class="discussion">
-    <p>Reads stats for a worker slot from shared memory.</p>
-
-  </div>
-</div>
-<div class="tags">
-  <p class="tag_title">Parameters:</p>
-<ul class="param">
-  
-    <li>
-      
-        <span class='name'>slot</span>
-      
-      
-        <span class='type'>(<tt>Integer</tt>)</span>
-      
-      
-      
-        &mdash;
-        <div class='inline'><p>slot index to read from</p></div>
-      
-    </li>
-  
-</ul>
-
-<p class="tag_title">Returns:</p>
-<ul class="return">
-  
-    <li>
-      
-      
-        <span class='type'>(<tt>Hash</tt>)</span>
-      
-      
-      
-        &mdash;
-        <div class='inline'><p>stat hash with :pid, :index, :phase, :requests, :backlog, :busy_threads, :thread_capacity, :started_at, :last_checkin, and :booted</p></div>
-      
-    </li>
-  
-</ul>
-
-</div><table class="source_code">
-  <tr>
-    <td>
-      <pre class="lines">
-
-
-88
-89
-90
-91
-92
-93
-94
-95
-96
-97
-98
-99
-100
-101
-102
-103</pre>
-    </td>
-    <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/stats.rb', line 88</span>
-
-<span class='kw'>def</span> <span class='id identifier rubyid_read'>read</span><span class='lparen'>(</span><span class='id identifier rubyid_slot'>slot</span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_data'>data</span> <span class='op'>=</span> <span class='ivar'>@mmap</span><span class='lbracket'>[</span><span class='id identifier rubyid_slot'>slot</span> <span class='op'>*</span> <span class='const'><span class='object_link'><a href="#SLOT_SIZE-constant" title="Raptor::Stats::SLOT_SIZE (constant)">SLOT_SIZE</a></span></span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="#SLOT_SIZE-constant" title="Raptor::Stats::SLOT_SIZE (constant)">SLOT_SIZE</a></span></span><span class='rbracket'>]</span>
-  <span class='id identifier rubyid_pid'>pid</span><span class='comma'>,</span> <span class='id identifier rubyid_index'>index</span><span class='comma'>,</span> <span class='id identifier rubyid_phase'>phase</span><span class='comma'>,</span> <span class='id identifier rubyid_requests'>requests</span><span class='comma'>,</span> <span class='id identifier rubyid_backlog'>backlog</span><span class='comma'>,</span> <span class='id identifier rubyid_busy_threads'>busy_threads</span><span class='comma'>,</span> <span class='id identifier rubyid_thread_capacity'>thread_capacity</span><span class='comma'>,</span> <span class='id identifier rubyid_started_at'>started_at</span><span class='comma'>,</span> <span class='id identifier rubyid_last_checkin'>last_checkin</span><span class='comma'>,</span> <span class='id identifier rubyid_booted'>booted</span> <span class='op'>=</span> <span class='id identifier rubyid_data'>data</span><span class='period'>.</span><span class='id identifier rubyid_unpack'>unpack</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="#SLOT_FORMAT-constant" title="Raptor::Stats::SLOT_FORMAT (constant)">SLOT_FORMAT</a></span></span><span class='rparen'>)</span>
-  <span class='lbrace'>{</span>
-    <span class='label'>pid:</span> <span class='id identifier rubyid_pid'>pid</span><span class='comma'>,</span>
-    <span class='label'>index:</span> <span class='id identifier rubyid_index'>index</span><span class='comma'>,</span>
-    <span class='label'>phase:</span> <span class='id identifier rubyid_phase'>phase</span><span class='comma'>,</span>
-    <span class='label'>requests:</span> <span class='id identifier rubyid_requests'>requests</span><span class='comma'>,</span>
-    <span class='label'>backlog:</span> <span class='id identifier rubyid_backlog'>backlog</span><span class='comma'>,</span>
-    <span class='label'>busy_threads:</span> <span class='id identifier rubyid_busy_threads'>busy_threads</span><span class='comma'>,</span>
-    <span class='label'>thread_capacity:</span> <span class='id identifier rubyid_thread_capacity'>thread_capacity</span><span class='comma'>,</span>
-    <span class='label'>started_at:</span> <span class='id identifier rubyid_started_at'>started_at</span><span class='comma'>,</span>
-    <span class='label'>last_checkin:</span> <span class='id identifier rubyid_last_checkin'>last_checkin</span><span class='comma'>,</span>
-    <span class='label'>booted:</span> <span class='id identifier rubyid_booted'>booted</span> <span class='op'>==</span> <span class='int'>1</span>
-  <span class='rbrace'>}</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -874,9 +753,9 @@ booted            uint8     1 byte
 </div>
 
       <div id="footer">
-  Generated on Wed Nov 25 11:19:47 2026 by
+  Generated on Thu Dec  3 02:29:47 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-4.0.10).
+  0.9.46 (ruby-4.0.10).
 </div>
 
     </div>

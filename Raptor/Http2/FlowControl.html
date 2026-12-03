@@ -6,7 +6,7 @@
 <title>
   Class: Raptor::Http2::FlowControl
   
-    &mdash; Documentation by YARD 0.9.45
+    &mdash; Documentation by YARD 0.9.46
   
 </title>
 
@@ -303,28 +303,6 @@ polling or mutexes.</p>
 
   
     <span class="summary_desc"><div class='inline'><p>Creates a new FlowControl with the spec-default windows.</p></div></span>
-  
-</li>
-
-      
-        <li class="public ">
-  <span class="summary_signature">
-    
-      <a href="#reserve_connection-instance_method" title="#reserve_connection (instance method)">#<strong>reserve_connection</strong>(capped)  &#x21d2; Integer </a>
-    
-
-    
-  </span>
-  
-  
-  
-  
-  
-  
-  
-
-  
-    <span class="summary_desc"><div class='inline'><p>Reserves up to <code>capped</code> bytes from the connection window.</p></div></span>
   
 </li>
 
@@ -970,89 +948,6 @@ windows.</p>
 </div>
     
       <div class="method_details ">
-  <h3 class="signature " id="reserve_connection-instance_method">
-  
-    #<strong>reserve_connection</strong>(capped)  &#x21d2; <tt>Integer</tt> 
-  
-
-  
-
-  
-</h3><div class="docstring">
-  <div class="discussion">
-    <p>Reserves up to <code>capped</code> bytes from the connection window.</p>
-
-  </div>
-</div>
-<div class="tags">
-  <p class="tag_title">Parameters:</p>
-<ul class="param">
-  
-    <li>
-      
-        <span class='name'>capped</span>
-      
-      
-        <span class='type'>(<tt>Integer</tt>)</span>
-      
-      
-      
-        &mdash;
-        <div class='inline'><p>the largest reservation the caller will accept</p></div>
-      
-    </li>
-  
-</ul>
-
-<p class="tag_title">Returns:</p>
-<ul class="return">
-  
-    <li>
-      
-      
-        <span class='type'>(<tt>Integer</tt>)</span>
-      
-      
-      
-        &mdash;
-        <div class='inline'><p>bytes granted, or 0 when the window is exhausted</p></div>
-      
-    </li>
-  
-</ul>
-
-</div><table class="source_code">
-  <tr>
-    <td>
-      <pre class="lines">
-
-
-303
-304
-305
-306
-307
-308
-309
-310</pre>
-    </td>
-    <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/http2.rb', line 303</span>
-
-<span class='kw'>def</span> <span class='id identifier rubyid_reserve_connection'>reserve_connection</span><span class='lparen'>(</span><span class='id identifier rubyid_capped'>capped</span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_granted'>granted</span> <span class='op'>=</span> <span class='int'>0</span>
-  <span class='ivar'>@connection_window</span><span class='period'>.</span><span class='id identifier rubyid_swap'>swap</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_window'>window</span><span class='op'>|</span>
-    <span class='id identifier rubyid_granted'>granted</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='id identifier rubyid_window'>window</span><span class='comma'>,</span> <span class='id identifier rubyid_capped'>capped</span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_min'>min</span>
-    <span class='id identifier rubyid_granted'>granted</span><span class='period'>.</span><span class='id identifier rubyid_positive?'>positive?</span> <span class='op'>?</span> <span class='id identifier rubyid_window'>window</span> <span class='op'>-</span> <span class='id identifier rubyid_granted'>granted</span> <span class='op'>:</span> <span class='id identifier rubyid_window'>window</span>
-  <span class='kw'>end</span>
-  <span class='id identifier rubyid_granted'>granted</span>
-<span class='kw'>end</span></pre>
-    </td>
-  </tr>
-</table>
-</div>
-    
-      <div class="method_details ">
   <h3 class="signature " id="set_initial_stream_window-instance_method">
   
     #<strong>set_initial_stream_window</strong>(new_size)  &#x21d2; <tt>void</tt> 
@@ -1260,9 +1155,9 @@ existing stream window by the delta as required by RFC 9113 section 6.9.2.</p>
 </div>
 
       <div id="footer">
-  Generated on Wed Nov 25 11:19:47 2026 by
+  Generated on Thu Dec  3 02:29:47 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-4.0.10).
+  0.9.46 (ruby-4.0.10).
 </div>
 
     </div>
