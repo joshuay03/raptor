@@ -11,8 +11,8 @@ This guide compares their architecture and relates it to the [current README ben
 | Dimension | Puma | Raptor |
 | --- | --- | --- |
 | Ruby requirement | 3.0 and up | 4.0 and up |
-| Process model | Single process or cluster | Preloaded, pre-fork cluster only |
-| Application execution | Thread pool within each worker | Thread pool within each worker |
+| Process model | Single process or cluster | Single process or preloaded, pre-fork cluster |
+| Application execution | Thread pool in the serving process | Thread pool in the serving process |
 | Protocol processing | App threads and reactor share the worker's GVL | Eager parsing inline, separate protocol Ractors on the pipeline path |
 | Pool coordination | Mutex and condition variables | Lock-free work queue with idle-thread parking |
 | Pool growth | Adds threads when queued work exceeds waiting capacity | Adds threads when queued work and blocking time justify growth |
@@ -100,7 +100,9 @@ flowchart TB
 
 ## How Raptor moves a request
 
-Raptor always preloads the app and forks workers. Each worker has an accept thread, a reactor, protocol Ractors and their collector threads, an app thread pool, and a stats thread. HTTP/2 bindings add a separate HTTP/2 protocol pool.
+In its default cluster mode, Raptor preloads the app and forks workers. Each worker has an accept thread, a reactor, protocol Ractors and their collector threads, an app thread pool, and a stats thread. HTTP/2 bindings add a separate HTTP/2 protocol pool.
+
+With `-w 0` or `Raptor::Embedded`, the same serving stack runs in the caller's process without a cluster master or shared-memory stats thread. This also lets Rails system tests serve requests against the test process's transactional data. The diagram below shows cluster mode.
 
 There are two important request paths.
 
@@ -203,7 +205,7 @@ Puma coordinates its work queue and pool bookkeeping with a mutex and condition 
 
 Raptor uses `AtomicThreadPool` from `atomic-ruby`. Enqueue and dequeue use a lock-free queue. Idle threads still park rather than spin. Its adaptive pool considers time spent executing Ruby, waiting for the GVL, and blocked outside it. Growth is intended to help blocking workloads without adding threads just because CPU-bound Ruby work is queued. The default has no upper limit, so deployments should choose a cap where resource limits require one.
 
-Raptor also checks queued and active work before accepting more connections. Under pressure, the accept loop yields and polls for capacity rather than parking until notified. This can consume CPU while the worker is saturated. It limits new accepts, not requests arriving on existing keep-alive connections. It is not a guarantee of progress or fairness for every client.
+Raptor also checks the reactor backlog and queued app work against its thread pool size before accepting more connections. Under pressure, the accept loop yields and polls rather than parking until notified. This can consume CPU while the worker is saturated. It limits new accepts, not requests arriving on existing keep-alive connections. It is not a guarantee of progress or fairness for every client.
 
 Puma's cluster accept delay backs off according to worker load. On supported Linux plain TCP bindings, Raptor can instead use BPF reuseport dispatch to choose the less loaded of two sampled workers. Its load estimate includes pending accepts. TLS and Unix sockets use shared listeners. Missing BPF prerequisites also leave Raptor on shared listeners, while a kernel rejection of the BPF program fails startup.
 
@@ -237,7 +239,7 @@ Raptor's Linux reforking promotes a warmed worker into a dedicated fork source. 
 
 ## What the current benchmarks show
 
-The README is the source of truth for versions, full tables and reproduction instructions. The current run compares Raptor 0.23.0, Puma 8.0.2 and Falcon 0.57.0 on Ruby 4.1 development head with YJIT on Linux. It uses ten workers, 120 HTTP/1.1 client connections, or 40 HTTP/2 connections with three streams each.
+The README is the source of truth for versions, full tables and reproduction instructions. The current run compares Raptor 0.29.0, Puma 8.0.2 and Falcon 0.57.0 on Ruby 4.1 development revision `7a07e456e4` with YJIT on Linux. It uses ten workers, 120 HTTP/1.1 client connections, or 40 HTTP/2 connections with three streams each.
 
 Each case has three fresh-process samples, interleaved in seeded shuffled rounds. Each sample has a three-second warmup and a fifteen-second measurement. Throughput, p95 and resource figures are independent medians. The reported spread is half the observed range divided by the median, not a confidence interval.
 
@@ -249,7 +251,7 @@ CPU ms/request includes the master and descendants, including SSE event producti
 
 ### IO over HTTP/1.1
 
-With three fixed threads, Raptor delivers about 2.2–2.3 times Puma's throughput, with and without keep-alive. That comes with roughly 2.4–2.5 times the server CPU per successful request.
+With three fixed threads, Raptor delivers about 2.3–2.4 times Puma's throughput, with and without keep-alive. That comes with roughly 3.2–3.3 times the server CPU per successful request.
 
 With scaling enabled, their throughput and p95 are close. The keep-alive fixed-sixteen control is also close to both scaling results. Pool capacity changes the comparison substantially.
 
@@ -257,38 +259,38 @@ Falcon leads the fresh-connection IO run. With keep-alive, Falcon and the larger
 
 ### CPU over HTTP/1.1
 
-The CPU results are mixed. On fresh connections, fixed Raptor reaches 3.61k req/s against Puma's 3.29k. Scaling Raptor reaches 3.54k against 2.89k. Raptor leads throughput by about 10% and 23% respectively, but its p95 is higher in both modes.
+The CPU results are mixed. On fresh connections, fixed Raptor reaches 3.33k req/s against Puma's 3.27k. Scaling Raptor reaches 3.39k against 3.27k. Raptor leads throughput by about 2% and 4% respectively, but its p95 is higher in both modes.
 
-With keep-alive, fixed Puma leads throughput at 3.61k against Raptor's 3.12k, and also has lower p95. Scaling Raptor leads at 3.09k against Puma's 2.88k, with about 20% lower p95. Puma uses less CPU per successful request in both keep-alive cases. On fresh connections, CPU per request is close.
+With keep-alive, fixed Puma leads throughput at 3.51k against Raptor's 3.12k, but Raptor has about 5% lower p95. Scaling Raptor leads at 3.02k against Puma's 2.94k, with about 22% lower p95. Puma uses less CPU per successful request in all four cases.
 
-Raptor's throughput spread is between ±1.2% and ±4.6% across these four cases.
+Raptor's throughput spread is between ±0.3% and ±3.0% across these four cases.
 
 ### The 64 KiB response
 
-This scaling keep-alive case is a clear measured strength for Raptor. It was rerun on Ruby 4.1-dev revision `33ac6afea7`; the other cases use `cda3527671`.
+This scaling keep-alive case measures response transfer with a prebuilt body, without JSON-generation work.
 
 | Metric | Raptor | Puma |
 | --- | --- | --- |
-| Successful req/s | 102.11k | 88.55k |
-| p95 | 3.37 ms | 3.63 ms |
-| CPU per successful request | 0.047 ms | 0.054 ms |
-| Peak aggregate PSS | 513.5 MiB | 1371.1 MiB |
+| Successful req/s | 93.53k | 84.26k |
+| p95 | 3.71 ms | 3.94 ms |
+| CPU per successful request | 0.052 ms | 0.056 ms |
+| Peak aggregate PSS | 501.2 MiB | 1210.8 MiB |
 
-Raptor serves about 15% more requests per second, with 7% lower p95, 13% less CPU per request and 63% less peak PSS. Throughput spread is ±0.4% for Raptor and ±0.6% for Puma. The prebuilt body avoids JSON-generation work. This result does not predict memory use for other response sizes or applications.
+Raptor serves about 11% more requests per second than Puma, with 6% lower p95, 7% less CPU per request and 59% less peak PSS. Throughput spread is ±1.0% for Raptor and ±0.5% for Puma. Falcon serves 97.44k req/s and uses less peak PSS than either threaded server. This result does not predict memory use for other response sizes or applications.
 
 ### IO alongside SSE
 
 The harness opens twenty streams across the cluster, not two guaranteed streams on each worker. It keeps them connected while measuring ordinary IO requests. A stream without complete response headers after two seconds is counted as stalled and remains connected. Throughput counts successful ordinary requests only, not events or timed-out requests. Failure counts sum all three samples.
 
-With three fixed threads, native detached Raptor serves 3.46k req/s against Puma's 0.35k, nearly ten times the throughput. Puma records 54 timeouts and one stalled stream. Raptor's matched Enumerator control falls to 0.89k, with 21 timeouts. The control shows that the native result is not representative of running the same blocking streaming body on Raptor.
+With three fixed threads, native detached Raptor serves 3.16k req/s against Puma's 0.34k, about nine times the throughput. Puma records 57 timeouts and one stalled stream. Raptor's matched Enumerator control falls to 0.88k, with eight timeouts and one stalled stream. The control shows that the native result is not representative of running the same blocking streaming body on Raptor.
 
-With scaling enabled, native Raptor serves 7.48k req/s against Puma's 7.14k, about 5% ahead. Its p95 is about 5% lower, but it uses more CPU per successful request. Detached streaming frees application threads, but the benefit depends on how much thread capacity the rest of the workload needs.
+With scaling enabled, native Raptor and Puma are effectively tied at 7.42k and 7.44k req/s, with similar p95. Raptor uses more CPU per successful request. Detached streaming frees application threads, but the benefit depends on how much thread capacity the rest of the workload needs.
 
 ### HTTP/2 against Falcon
 
-On the CPU workload, Raptor reaches 3.37k–3.70k req/s against Falcon's 2.79k, a median throughput lead of about 21–33%. Its p95 is lower, but Falcon's throughput spread is ±25.3%. Falcon's samples range from 2.37k to 3.78k req/s, so the median lead is not consistent across all samples. Raptor also uses more CPU per successful request and has higher peak PSS.
+On the CPU workload, Raptor reaches 3.35k–3.45k req/s against Falcon's 2.71k, a median throughput lead of about 24–27%. Its p95 is lower, but Falcon's throughput spread is ±28.6%, so the median comparison needs caution. Raptor uses slightly less CPU per successful request and has similar peak PSS.
 
-For IO, scaling Raptor and Falcon are roughly tied at 7.17k and 7.13k req/s. Raptor has about 11% higher p95, 28% more CPU per successful request and 85% higher peak PSS at 916.8 MiB against 496.1 MiB. Its throughput spread is ±11.3%. With three fixed threads, Raptor falls behind at 1.59k req/s.
+For IO, scaling Raptor leads at 8.46k against Falcon's 7.18k req/s, about 18% more throughput with 16% lower p95. Raptor uses 27% more CPU per successful request and 75% higher peak PSS at 928.8 MiB against 529.6 MiB. Its throughput spread is ±3.7%. With three fixed threads, Raptor falls behind at 1.55k req/s.
 
 These tests include TLS, multiplexing and flow control. Raptor's plain-TCP BPF path is not used for this TLS listener.
 
@@ -300,7 +302,7 @@ Raptor requires Ruby 4 or newer and has more coordination machinery per worker. 
 
 The published run uses development Ruby, not the minimum supported Ruby version. Ractor and runtime behavior can change between versions. Benchmark the version you intend to deploy rather than assuming these numbers apply to Ruby 4.0 or a later release.
 
-Raptor's cluster-only model also carries process and coordination costs in a small container. Direct HTTP/2 and detached streaming are useful only when the deployment or application uses them. A synthetic fifteen-second run does not establish long-term stability, memory behavior, overload recovery or production readiness.
+Cluster mode carries process and coordination costs in a small container. In-process mode avoids worker forks, but app threads still share one main-Ractor GVL. Direct HTTP/2 and detached streaming are useful only when the deployment or application uses them. A synthetic fifteen-second run does not establish long-term stability, memory behavior, overload recovery or production readiness.
 
 Request bodies are fully buffered before the app runs. Both protocols apply `connection.max_body_size`, which defaults to unlimited. HTTP/1 copies larger bodies to a tempfile after receipt, which does not bound peak receive memory. HTTP/2 keeps accepted bodies in memory. Public deployments should set a finite body-size limit and enforce concurrent-upload limits at a reverse proxy, with request buffering for slow uploads.
 

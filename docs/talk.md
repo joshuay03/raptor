@@ -932,7 +932,7 @@ end # On :full, retry later rather than losing the message.
 
 So far we've been inside one worker. Let's look at how the workers live together.
 
-With **preforking**, the master loads your app once, then forks a copy for each worker.
+In Raptor's default cluster mode, the master loads your app once, then forks a copy for each worker.
 
 ```mermaid
 flowchart TB
@@ -946,6 +946,9 @@ flowchart TB
 ```
 
 <big>Every worker starts out sharing the same memory, and a page is only copied when someone changes it. That's copy-on-write.</big>
+
+For a single process, use `-w 0` or `Raptor::Embedded`. The serving stack stays in the caller's process,
+which also lets Rails system tests share transactional data with browser requests.
 
 <br>
 <br>
@@ -1165,17 +1168,18 @@ Puma doesn't have a built-in setting for this.</big>
 ## The numbers over HTTP/1.1 without keep-alive
 
 Scaling uses 3–16 threads per worker. Fixed uses 3. Falcon uses unbounded fibers.
+These results compare Raptor 0.29.0, Puma 8.0.2 and Falcon 0.57.0 on Ruby 4.1-dev with YJIT.
 
 **I/O-bound requests**
 
 <big>With scaling threads, Raptor matches Puma on throughput and p95.
-Falcon has 38% higher throughput than Raptor, with lower p95.
+Falcon has 32% higher throughput than Raptor, with lower p95.
 With 3 fixed threads, Raptor has over twice Puma's throughput.</big>
 
 **CPU-bound requests**
 
-<big>With scaling threads, Raptor gets about 23% more throughput than Puma, with 10% higher p95.
-With 3 fixed threads, the throughput lead is 10%. Falcon leads on both metrics.</big>
+<big>With scaling threads, Raptor gets about 4% more throughput than Puma, with 30% higher p95.
+With 3 fixed threads, the throughput lead is 2%. Falcon leads on both metrics.</big>
 
 <br>
 <br>
@@ -1208,8 +1212,8 @@ With 3 fixed threads, Raptor has over twice Puma's throughput.</big>
 
 **CPU-bound requests**
 
-<big>With scaling threads, Raptor gets 7% more throughput and 20% lower p95 than scaling Puma.
-With 3 fixed threads, Puma leads on both metrics.
+<big>With scaling threads, Raptor gets 3% more throughput and 22% lower p95 than scaling Puma.
+With 3 fixed threads, Puma leads throughput, but Raptor has 5% lower p95.
 Falcon has higher throughput, but Raptor's p95 is lower.</big>
 
 <br>
@@ -1238,13 +1242,13 @@ Raptor vs Falcon. Puma has no native HTTP/2.
 
 **I/O-bound requests**
 
-<big>With scaling threads, Raptor matches Falcon's throughput, with p95 around 30 ms versus 27 ms.
+<big>With scaling threads, Raptor gets 18% more throughput than Falcon, with p95 around 22 ms versus 26 ms.
 With 3 fixed threads, throughput is 78% lower than Falcon.</big>
 
 **CPU-bound requests**
 
-<big>With scaling threads, Raptor gets 21% more throughput than Falcon at about half the p95.
-With 3 fixed threads, the throughput lead is 33%.</big>
+<big>With scaling threads, Raptor gets 24% more throughput than Falcon at less than half the p95.
+With 3 fixed threads, the throughput lead is 27%. Falcon's throughput varies widely between samples.</big>
 
 Full results and the setup are in the [README](../README.md#micro-benchmarks).
 
@@ -1272,7 +1276,8 @@ Full results and the setup are in the [README](../README.md#micro-benchmarks).
 
 <big>Raptor has less **battle-testing**. Puma has years of production Rails use. Raptor is less than a year old.</big>
 
-<big>It needs **Ruby 4.0 or newer**. Ractors add overhead on 4.0 that I don't see in my 4.1 measurements.</big>
+<big>It needs **Ruby 4.0 or newer**. These measurements use a Ruby 4.1 development build,
+so benchmark the Ruby version you plan to deploy.</big>
 
 <big>**Debugging server internals** can involve tracing work across threads and Ractors.
 Most app developers won't need to do that. Your app stays on ordinary threads.</big>
@@ -1306,7 +1311,8 @@ I'd love you to try Raptor, but I also hope you leave curious about what's possi
 <big>Let the pool adapt instead of choosing one fixed thread count.
 Your app still runs on ordinary Rack threads.</big>
 
-In these tests, scaling threads match Falcon's I/O throughput over keep-alive HTTP/1.1 and HTTP/2.
+In these tests, scaling threads match Falcon's I/O throughput over keep-alive HTTP/1.1
+and lead on HTTP/2, though Raptor uses more CPU per request in both cases.
 
 <big>Native HTTP/2 and detached streaming are there when you need them.</big>
 
