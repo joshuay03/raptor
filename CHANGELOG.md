@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- Validate protocol upgrades before handing over HTTP/1 connections
 - Suppress response bodies for status 205
 - Ignore `Content_Type` request header aliases
 - Reject HTTP/1.0 requests with `Transfer-Encoding`

@@ -491,6 +491,17 @@ module Raptor
     # @rbs (Hash[String, String | Array[String]] headers, Integer status, bool no_entity_body) -> void
     def validate_headers: (Hash[String, String | Array[String]] headers, Integer status, bool no_entity_body) -> void
 
+    # Validates a protocol switch before handing the socket to the application.
+    #
+    # @param env [Hash] the Rack environment
+    # @param headers [Hash] normalized response headers
+    # @param response_hijack [Object] the response hijack callback
+    # @return [void]
+    # @raise [ArgumentError] if the handshake or socket handoff is invalid
+    #
+    # @rbs (Hash[String, untyped] env, Hash[String, String | Array[String]] headers, untyped response_hijack) -> void
+    def validate_upgrade: (Hash[String, untyped] env, Hash[String, String | Array[String]] headers, untyped response_hijack) -> void
+
     # Returns the HTTP status line for `status`.
     #
     # @param http_version [String] "HTTP/1.1" or "HTTP/1.0"

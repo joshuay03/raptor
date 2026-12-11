@@ -1249,6 +1249,8 @@ module Raptor
     #
     # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Integer status, Hash[String, String | Array[String]] headers, untyped body, trailers: Hash[String, String | Array[String]], request_method: String) ?{ () -> void } -> String
     def write_response(socket, writer, flow_control, stream_id, status, headers, body, trailers:, request_method:)
+      raise ArgumentError, "HTTP/2 does not support protocol switching" if status == 101
+
       parser = Http2Parser.new
 
       headers = { "date" => Time.now.httpdate }.merge(headers)

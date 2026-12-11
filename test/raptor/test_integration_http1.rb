@@ -733,6 +733,81 @@ module Raptor
       end
     end
 
+    def test_protocol_upgrade_preserves_handshake_and_hands_over_socket
+      @options[:app] = proc do |env|
+        next [200, {}, []] if env[Rack::PATH_INFO] == "/"
+
+        hijack = proc do |socket|
+          socket.write(socket.read(4).upcase)
+          socket.close
+        end
+
+        [101, { "connection" => "keep-alive", "upgrade" => "CuStOm/2", "content-length" => "5",
+          Rack::RACK_HIJACK => hijack }, ["hello"]]
+      end
+
+      with_server do |uri|
+        socket = TCPSocket.new(uri.host, uri.port)
+        socket.write("GET /upgrade HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive, UpGrAdE\r\nUpgrade: other, CUSTOM/2\r\n\r\n")
+        head = Timeout.timeout(5) { socket.gets("\r\n\r\n") }
+
+        assert_match(%r{\AHTTP/1.1 101 }, head)
+        assert_match(/\r\nconnection: upgrade\r\n/i, head)
+        assert_match(%r{\r\nupgrade: CuStOm/2\r\n}, head)
+        refute_match(/content-length|transfer-encoding/i, head)
+
+        socket.write("ping")
+        assert_equal "PING", Timeout.timeout(5) { socket.read }
+      ensure
+        socket&.close
+      end
+    end
+
+    def test_invalid_protocol_upgrades_return_500_and_close_without_handoff
+      @options[:on_error] = proc { |_env, _error| }
+      @options[:app] = proc do |env|
+        next [200, {}, []] if env[Rack::PATH_INFO] == "/"
+
+        hijack = proc do |socket|
+          socket.write("hijacked")
+          socket.close
+        end
+        headers = { "upgrade" => "custom", Rack::RACK_HIJACK => hijack }
+        case env[Rack::PATH_INFO]
+        when "/no-hijack" then headers.delete(Rack::RACK_HIJACK)
+        when "/no-upgrade" then headers.delete("upgrade")
+        when "/unoffered" then headers["upgrade"] = "other"
+        when "/unoffered-layer" then headers["upgrade"] = ["custom", "other"]
+        when "/version" then headers["upgrade"] = "custom/V1"
+        end
+
+        [101, headers, []]
+      end
+
+      with_server do |uri|
+        {
+          "/no-hijack" => ["HTTP/1.1", "Connection: upgrade\r\nUpgrade: custom"],
+          "/no-upgrade" => ["HTTP/1.1", "Connection: upgrade\r\nUpgrade: custom"],
+          "/unoffered" => ["HTTP/1.1", "Connection: upgrade\r\nUpgrade: custom"],
+          "/unoffered-layer" => ["HTTP/1.1", "Connection: upgrade\r\nUpgrade: custom"],
+          "/version" => ["HTTP/1.1", "Connection: upgrade\r\nUpgrade: custom/v1"],
+          "/http10" => ["HTTP/1.0", "Connection: upgrade\r\nUpgrade: custom"],
+          "/no-offer" => ["HTTP/1.1", "Connection: upgrade"],
+          "/no-connection" => ["HTTP/1.1", "Upgrade: custom"]
+        }.each do |path, (protocol, fields)|
+          response = Timeout.timeout(5) do
+            raw_request(uri, "GET #{path} #{protocol}\r\nHost: localhost\r\n#{fields}\r\n\r\n" \
+              "GET /after HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+          end
+
+          assert_match(%r{\AHTTP/1\.[01] 500 }, response)
+          assert_equal 1, response.scan(%r{HTTP/1\.[01] \d{3} }).size
+          refute_includes response, "hijacked"
+          assert_match(/\r\nconnection: close\r\n/i, response)
+        end
+      end
+    end
+
     def test_full_hijack_response
       with_server("full_hijack.ru") do |uri|
         response = Net::HTTP.get_response(uri)

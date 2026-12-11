@@ -820,6 +820,7 @@ module Raptor
         keep_alive && !hijacked && !detached
       rescue => error
         keep_alive = false
+        hijacked &&= response_started
         hijacked ||= rack_env && rack_env[RACK_HIJACKED]
         handle_app_error(socket, rack_env, status, headers, error, response_started: response_started, hijacked: hijacked)
       ensure
@@ -1089,7 +1090,12 @@ module Raptor
       validate_headers(headers, status, no_entity_body)
       headers.delete(Rack::TRANSFER_ENCODING)
 
-      headers["connection"] = keep_alive ? CONNECTION_KEEPALIVE : CONNECTION_CLOSE
+      if status == 101
+        validate_upgrade(env, headers, response_hijack)
+        headers["connection"] = "upgrade"
+      else
+        headers["connection"] = keep_alive ? CONNECTION_KEEPALIVE : CONNECTION_CLOSE
+      end
 
       http_version = env[Rack::SERVER_PROTOCOL] == HTTP_11 ? HTTP_11 : HTTP_10
       no_body = env[Rack::REQUEST_METHOD] == "HEAD" || no_entity_body
@@ -1183,6 +1189,34 @@ module Raptor
         raise ArgumentError, "invalid content-length" unless length.is_a?(String) && length.match?(/\A[0-9]+\z/)
 
         headers[Rack::CONTENT_LENGTH] = length
+      end
+    end
+
+    # Validates a protocol switch before handing the socket to the application.
+    #
+    # @param env [Hash] the Rack environment
+    # @param headers [Hash] normalized response headers
+    # @param response_hijack [Object] the response hijack callback
+    # @return [void]
+    # @raise [ArgumentError] if the handshake or socket handoff is invalid
+    #
+    # @rbs (Hash[String, untyped] env, Hash[String, String | Array[String]] headers, untyped response_hijack) -> void
+    def validate_upgrade(env, headers, response_hijack)
+      unless env[Rack::SERVER_PROTOCOL] == HTTP_11 && response_hijack.respond_to?(:call)
+        raise ArgumentError, "protocol upgrade requires HTTP/1.1 and a hijack callback"
+      end
+
+      connection = env[HTTP_CONNECTION].to_s.downcase.split(",").map(&:strip)
+      raise ArgumentError, "protocol upgrade requires Connection: upgrade" unless connection.include?("upgrade")
+
+      offered, selected = [env["HTTP_UPGRADE"], headers["upgrade"]].map do |value|
+        Array(value).flat_map { |field| field.split(",") }.filter_map do |protocol|
+          name, version = protocol.strip.split("/", 2)
+          [name.downcase, version] if name
+        end
+      end
+      if selected.empty? || (selected - offered).any?
+        raise ArgumentError, "protocol upgrade must select protocols offered by the client"
       end
     end
 

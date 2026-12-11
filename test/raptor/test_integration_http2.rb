@@ -45,6 +45,17 @@ module Raptor
       end
     end
 
+    def test_protocol_switching_is_rejected
+      @options[:on_error] = proc { |_env, _error| }
+      @options[:app] = proc { |_env| [101, {}, []] }
+
+      with_http2_server do |port|
+        response = http2_get(port, "/").first
+
+        assert_equal "500", response[:status]
+      end
+    end
+
     def test_preserves_application_date_header
       date = "Wed, 02 Dec 2026 01:02:03 GMT"
       @options[:app] = proc { |_env| [200, { "date" => date }, ["hello"]] }
