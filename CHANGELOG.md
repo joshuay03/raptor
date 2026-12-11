@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- Validate HTTP/1 request targets, authorities and versions
 - Correct HTTP/1 response framing
 - Validate HTTP/1 request syntax and chunk metadata
 - Add missing `Date` headers to Rack responses

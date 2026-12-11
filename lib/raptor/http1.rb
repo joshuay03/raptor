@@ -1,9 +1,11 @@
 # rbs_inline: enabled
 # frozen_string_literal: true
 
+require "ipaddr"
 require "socket"
 require "stringio"
 require "tempfile"
+require "uri"
 
 require "atomic-ruby/atomic_boolean"
 require "rack"
@@ -58,19 +60,88 @@ module Raptor
     RACK_HIJACKED = "rack.hijacked"
     RACK_HIJACK_IO = "rack.hijack_io"
 
-    # Returns true when an HTTP/1.1 request lacks a valid `Host` header per
-    # RFC 9112 section 3.2, where a valid value is a non-empty single-value
-    # line.
+    # Validates a request's version, authority and target before dispatch,
+    # populating the Rack path and authority from an absolute-form target.
     #
     # @param env [Hash] the Rack environment after header parsing
-    # @return [Boolean]
+    # @return [Symbol, nil] the rejection reason, or nil for a valid request
     #
-    # @rbs (Hash[String, untyped] env) -> bool
-    def self.invalid_host?(env)
-      return false unless env[Rack::SERVER_PROTOCOL] == HTTP_11
+    # @rbs (Hash[String, untyped] env) -> Symbol?
+    def self.request_error(env)
+      protocol = env[Rack::SERVER_PROTOCOL]
+      return :malformed unless protocol.match?(/\AHTTP\/[0-9]\.[0-9]\z/)
+      return :unsupported_version unless protocol.start_with?("HTTP/1.")
 
       http_host = env[Rack::HTTP_HOST]
-      !http_host || http_host.empty? || http_host.include?(",")
+      return :malformed if protocol == HTTP_11 && (!http_host || http_host.empty?)
+
+      if http_host && !http_host.empty?
+        authority = parse_authority(http_host)
+        return :malformed unless authority
+
+        host, port = authority
+      end
+
+      target = env[Http::REQUEST_URI]
+      return :malformed if target.match?(/%(?![0-9a-f]{2})/i)
+
+      method = env[Rack::REQUEST_METHOD]
+      if method == "CONNECT"
+        authority = parse_authority(target)
+        return :malformed unless authority && authority[1] && authority[1].match?(/\A[0-9]+\z/)
+        return :malformed unless authority[1].to_i.between?(1, 65_535)
+
+        path = target
+      elsif target == "*"
+        return :malformed unless method == "OPTIONS"
+
+        path = target
+      else
+        uri = URI.split(target.start_with?("/") ? "http://localhost#{target}" : target)
+        scheme, userinfo, target_host, target_port, _, path, _, query, fragment = uri
+        return :malformed unless scheme && ["http", "https"].include?(scheme.downcase) && !userinfo && !fragment
+
+        unless target.start_with?("/")
+          return :malformed unless target_host && !target_host.empty?
+
+          http_host = "#{target_host}#{target_port ? ":#{target_port}" : ""}"
+          authority = parse_authority(http_host)
+          return :malformed unless authority
+
+          host, port = authority
+          port = scheme.casecmp?("https") ? "443" : "80" if !port || port.empty?
+          env[Rack::HTTP_HOST] = http_host
+        end
+        path = "/" if path.empty?
+      end
+
+      env[Rack::PATH_INFO] = path
+      env[Rack::QUERY_STRING] = query || ""
+      env[Rack::SERVER_NAME] = host if host
+      env[Rack::SERVER_PORT] = port if port && !port.empty?
+
+      nil
+    rescue URI::InvalidURIError
+      :malformed
+    end
+
+    # Splits and validates an HTTP authority, retaining IP-literal brackets.
+    #
+    # @param value [String] host with an optional port
+    # @return [Array, nil] the host and optional port, or nil when invalid
+    #
+    # @rbs (String value) -> [String, String?]?
+    def self.parse_authority(value)
+      _, userinfo, host, port, _, path, _, query, fragment = URI.split("http://#{value}")
+      return if userinfo || !host || host.empty? || !path.empty? || query || fragment
+
+      if host.start_with?("[") && !host.match?(/\A\[v[0-9a-f]+\.[a-z0-9._~!$&'()*+,;=:\-]+\]\z/i)
+        return unless IPAddr.new(host.byteslice(1...-1)).ipv6?
+      end
+
+      [host, port]
+    rescue URI::InvalidURIError, IPAddr::InvalidAddressError
+      nil
     end
 
     # Rejects ambiguous message framing per RFC 9112 section 6.3 and
@@ -87,8 +158,8 @@ module Raptor
       if transfer_encoding
         return :malformed if content_length
 
-        encodings = transfer_encoding.downcase.split(",", -1).map(&:strip)
-        return :malformed if encodings.any?(&:empty?) || encodings.last != TRANSFER_ENCODING_CHUNKED
+        encodings = transfer_encoding.downcase.split(",").map(&:strip).reject(&:empty?)
+        return :malformed if encodings.last != TRANSFER_ENCODING_CHUNKED
         return :malformed if encodings.count(TRANSFER_ENCODING_CHUNKED) > 1
         return :unsupported_encoding if encodings.size > 1
       elsif content_length
@@ -166,7 +237,7 @@ module Raptor
       parse_data[:parse_count] += 1
 
       message = if parser.finished?
-        error = invalid_host?(env) ? :malformed : framing_error(env)
+        error = request_error(env) || framing_error(env)
         if error
           data.merge(env: env, body: nil, parse_data: parse_data, complete: true, error => true)
         elsif parser.has_body?
@@ -305,7 +376,7 @@ module Raptor
       env, parse_data, nread, parser = begin
         parse_next_request(buffer)
       rescue HttpParserError
-        reject_malformed(socket)
+        reject_request(socket, 400)
         return
       end
 
@@ -320,13 +391,16 @@ module Raptor
         fallback_to_reactor(socket, id, buffer, env, parse_data, reactor, 0, remote_addr, url_scheme, persisted: false)
         return
       when :too_large
-        reject_oversized(socket)
+        reject_request(socket, 413)
         return
       when :malformed
-        reject_malformed(socket)
+        reject_request(socket, 400)
         return
       when :unsupported_encoding
-        reject_unsupported_encoding(socket)
+        reject_request(socket, 501)
+        return
+      when :unsupported_version
+        reject_request(socket, 505)
         return
       end
 
@@ -347,19 +421,25 @@ module Raptor
     def handle_parsed_request(parsed_request, reactor, thread_pool)
       if parsed_request[:too_large]
         socket = reactor.remove(parsed_request[:id])
-        reject_oversized(socket) if socket
+        reject_request(socket, 413) if socket
         return
       end
 
       if parsed_request[:malformed]
         socket = reactor.remove(parsed_request[:id])
-        reject_malformed(socket) if socket
+        reject_request(socket, 400) if socket
         return
       end
 
       if parsed_request[:unsupported_encoding]
         socket = reactor.remove(parsed_request[:id])
-        reject_unsupported_encoding(socket) if socket
+        reject_request(socket, 501) if socket
+        return
+      end
+
+      if parsed_request[:unsupported_version]
+        socket = reactor.remove(parsed_request[:id])
+        reject_request(socket, 505) if socket
         return
       end
 
@@ -433,7 +513,7 @@ module Raptor
         env, parse_data, nread, parser = begin
           parse_next_request(buffer)
         rescue HttpParserError
-          reject_malformed(socket)
+          reject_request(socket, 400)
           return
         end
 
@@ -448,13 +528,16 @@ module Raptor
           fallback_to_reactor(socket, id, buffer, env, parse_data, reactor, request_count, remote_addr, url_scheme)
           return
         when :too_large
-          reject_oversized(socket)
+          reject_request(socket, 413)
           return
         when :malformed
-          reject_malformed(socket)
+          reject_request(socket, 400)
           return
         when :unsupported_encoding
-          reject_unsupported_encoding(socket)
+          reject_request(socket, 501)
+          return
+        when :unsupported_version
+          reject_request(socket, 505)
           return
         end
 
@@ -546,8 +629,7 @@ module Raptor
     #
     # @rbs (String buffer, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, HttpParser parser, Integer nread) -> (String | Symbol)?
     def extract_body(buffer, env, parse_data, parser, nread)
-      return :malformed if Http1.invalid_host?(env)
-      error = Http1.framing_error(env)
+      error = Http1.request_error(env) || Http1.framing_error(env)
       return error if error
 
       unless parser.has_body?
@@ -818,36 +900,15 @@ module Raptor
       reactor.update_state(Ractor.make_shareable(state))
     end
 
-    # Writes a 413 response and closes the socket.
+    # Writes an error response and closes the rejected connection.
     #
     # @param socket [TCPSocket] the client socket
+    # @param status [Integer] the rejection status
     # @return [void]
     #
-    # @rbs (TCPSocket socket) -> void
-    def reject_oversized(socket)
-      write_response(socket, { Rack::SERVER_PROTOCOL => HTTP_11 }, 413, {}, []) rescue nil
-      socket.close rescue nil
-    end
-
-    # Writes a 400 response and closes the socket.
-    #
-    # @param socket [TCPSocket] the client socket
-    # @return [void]
-    #
-    # @rbs (TCPSocket socket) -> void
-    def reject_malformed(socket)
-      write_response(socket, { Rack::SERVER_PROTOCOL => HTTP_11 }, 400, {}, []) rescue nil
-      socket.close rescue nil
-    end
-
-    # Writes a 501 response and closes the socket.
-    #
-    # @param socket [TCPSocket] the client socket
-    # @return [void]
-    #
-    # @rbs (TCPSocket socket) -> void
-    def reject_unsupported_encoding(socket)
-      write_response(socket, { Rack::SERVER_PROTOCOL => HTTP_11 }, 501, {}, []) rescue nil
+    # @rbs (TCPSocket socket, Integer status) -> void
+    def reject_request(socket, status)
+      write_response(socket, { Rack::SERVER_PROTOCOL => HTTP_11 }, status, {}, []) rescue nil
       socket.close rescue nil
     end
 
@@ -877,23 +938,6 @@ module Raptor
         nil
       end
 
-      unless env.key?(Rack::PATH_INFO)
-        request_uri = env[Http::REQUEST_URI]
-        scheme_end = request_uri&.index("://")
-        if scheme_end
-          authority_end = request_uri.index("/", scheme_end + 3) || request_uri.bytesize
-          path_and_query = request_uri.byteslice(authority_end..-1) || ""
-          if (query_delim = path_and_query.index("?"))
-            env[Rack::PATH_INFO] = query_delim.zero? ? "/" : path_and_query.byteslice(0, query_delim)
-            env[Rack::QUERY_STRING] = path_and_query.byteslice(query_delim + 1..-1)
-          else
-            env[Rack::PATH_INFO] = path_and_query.empty? ? "/" : path_and_query
-          end
-        else
-          env[Rack::PATH_INFO] = ""
-        end
-      end
-
       if (content_length = parse_data[:content_length]).positive?
         env[Http::CONTENT_LENGTH] = content_length.to_s
       end
@@ -904,29 +948,8 @@ module Raptor
       env[Rack::RACK_URL_SCHEME] = behind_tls_proxy ? Server::HTTPS_SCHEME : url_scheme
       default_port = behind_tls_proxy ? "443" : @server_port_string
 
-      http_host = env[Rack::HTTP_HOST]
-      host = nil
-      port = nil
-      if http_host && !http_host.empty?
-        if http_host.start_with?("[")
-          bracket_end = http_host.index("]")
-          if bracket_end
-            host = http_host.byteslice(1, bracket_end - 1)
-            port_colon = http_host.index(":", bracket_end + 1)
-            port = port_colon && http_host.byteslice(port_colon + 1, http_host.bytesize - port_colon - 1)
-          end
-        else
-          colon = http_host.index(":")
-          if colon
-            host = http_host.byteslice(0, colon)
-            port = http_host.byteslice(colon + 1, http_host.bytesize - colon - 1)
-          else
-            host = http_host
-          end
-        end
-      end
-      env[Rack::SERVER_NAME] ||= host || Server::DEFAULT_SERVER_NAME
-      env[Rack::SERVER_PORT] ||= port || default_port
+      env[Rack::SERVER_NAME] ||= Server::DEFAULT_SERVER_NAME
+      env[Rack::SERVER_PORT] ||= default_port
 
       env
     end

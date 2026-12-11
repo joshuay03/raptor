@@ -88,6 +88,50 @@ module Raptor
       end
     end
 
+    def test_absolute_uri_overrides_host_and_preserves_path_and_query
+      @options[:app] = proc do |env|
+        values = [Rack::HTTP_HOST, Rack::SERVER_NAME, Rack::SERVER_PORT, Rack::PATH_INFO, Rack::QUERY_STRING]
+        [200, {}, [env.values_at(*values).join("|")]]
+      end
+
+      with_server do |uri|
+        {
+          "http://target.example:8080/a%2Fb?x=1" => "target.example:8080|target.example|8080|/a%2Fb|x=1",
+          "http://target.example?x=1" => "target.example|target.example|80|/|x=1",
+          "HTTPS://[::1]/x" => "[::1]|[::1]|443|/x|"
+        }.each do |target, expected|
+          response = raw_request(uri, "GET #{target} HTTP/1.1\r\nHost: other.example:1234\r\nConnection: close\r\n\r\n")
+
+          assert_match(%r{\AHTTP/1.1 200 }, response)
+          assert_equal expected, response.split("\r\n\r\n", 2).last
+        end
+      end
+    end
+
+    def test_invalid_request_targets_are_rejected_before_pipeline
+      with_server do |uri|
+        ["*", "example.com:443", "/a%zz", "/?q=%zz", "/a\\b", "ftp://example.com/x", "http://:80/x",
+          "http://a@b@example.com/x", "http://user%zz@example.com/x", "/caf\xC3\xA9"].each do |target|
+          response = Timeout.timeout(5) do
+            raw_request(uri, "GET #{target} HTTP/1.1\r\nHost: localhost\r\n\r\n" \
+              "GET /next HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+          end
+
+          assert_match(%r{\AHTTP/1.1 400 }, response)
+          refute_includes response, "200 OK"
+        end
+      end
+    end
+
+    def test_options_asterisk_preserves_path_info
+      with_server("path_info.ru") do |uri|
+        response = raw_request(uri, "OPTIONS * HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+
+        assert_match(%r{\AHTTP/1.1 200 }, response)
+        assert_equal "*", response.split("\r\n\r\n", 2).last
+      end
+    end
+
     def test_query_string_with_parameters
       with_server("query_string.ru") do |uri|
         uri.query = "foo=bar&baz=qux"
@@ -1071,6 +1115,41 @@ module Raptor
       end
     end
 
+    def test_invalid_host_authorities_are_rejected
+      with_server do |uri|
+        ["user@example.com", "example.com/path", "example.com:abc", "[1::2::3]",
+          "[1:2:3:4:5:6:7:8:9]", "[127.0.0.1]"].each do |host|
+          response = raw_request(uri, "GET / HTTP/1.1\r\nHost: #{host}\r\nConnection: close\r\n\r\n")
+
+          assert_match(%r{\AHTTP/1.1 400 }, response)
+        end
+      end
+    end
+
+    def test_host_ip_literals_retain_brackets_and_empty_port_uses_default
+      with_server("server_name_port.ru") do |uri|
+        {
+          "[::1]:8080" => "[::1]:8080",
+          "[::ffff:192.0.2.1]:8081" => "[::ffff:192.0.2.1]:8081",
+          "[v1.fe80::a+en1]:8082" => "[v1.fe80::a+en1]:8082",
+          "example.com:" => "example.com:#{uri.port}"
+        }.each do |host, expected|
+          response = raw_request(uri, "GET / HTTP/1.1\r\nHost: #{host}\r\nConnection: close\r\n\r\n")
+
+          assert_match(%r{\AHTTP/1.1 200 }, response)
+          assert_equal expected, response.split("\r\n\r\n", 2).last
+        end
+      end
+    end
+
+    def test_unsupported_http_major_version_returns_505
+      with_server do |uri|
+        response = raw_request(uri, "GET / HTTP/2.0\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+
+        assert_match(%r{\AHTTP/1.1 505 }, response)
+      end
+    end
+
     def test_duplicate_host_returns_400
       with_server do |uri|
         response = raw_request(
@@ -1114,8 +1193,7 @@ module Raptor
           "Transfer-Encoding: chunked\r\nContent-Length: 5" => 400,
           "Transfer-Encoding: gzip" => 400,
           "Transfer-Encoding: chunked, gzip" => 400,
-          "Transfer-Encoding: ,chunked" => 400,
-          "Transfer-Encoding: chunked," => 400,
+          "Transfer-Encoding: , ," => 400,
           "Transfer-Encoding: gzip, chunked" => 501,
           "Transfer-Encoding: gzip; level=1, chunked" => 501
         }.each do |header, status|
@@ -1146,6 +1224,19 @@ module Raptor
           ensure
             socket&.close
           end
+        end
+      end
+    end
+
+    def test_transfer_encoding_ignores_empty_list_elements
+      with_server("rack_input.ru") do |uri|
+        [",chunked", "chunked,", ", ,chunked, ,"].each do |encoding|
+          request = "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: #{encoding}\r\n" \
+            "Connection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+          response = Timeout.timeout(5) { raw_request(uri, request) }
+
+          assert_match(%r{\AHTTP/1.1 200 }, response)
+          assert_equal "hello", response.split("\r\n\r\n", 2).last
         end
       end
     end

@@ -56,15 +56,22 @@ module Raptor
 
     RACK_HIJACK_IO: ::String
 
-    # Returns true when an HTTP/1.1 request lacks a valid `Host` header per
-    # RFC 9112 section 3.2, where a valid value is a non-empty single-value
-    # line.
+    # Validates a request's version, authority and target before dispatch,
+    # populating the Rack path and authority from an absolute-form target.
     #
     # @param env [Hash] the Rack environment after header parsing
-    # @return [Boolean]
+    # @return [Symbol, nil] the rejection reason, or nil for a valid request
     #
-    # @rbs (Hash[String, untyped] env) -> bool
-    def self.invalid_host?: (Hash[String, untyped] env) -> bool
+    # @rbs (Hash[String, untyped] env) -> Symbol?
+    def self.request_error: (Hash[String, untyped] env) -> Symbol?
+
+    # Splits and validates an HTTP authority, retaining IP-literal brackets.
+    #
+    # @param value [String] host with an optional port
+    # @return [Array, nil] the host and optional port, or nil when invalid
+    #
+    # @rbs (String value) -> [String, String?]?
+    def self.parse_authority: (String value) -> [ String, String? ]?
 
     # Rejects ambiguous message framing per RFC 9112 section 6.3 and
     # transfer codings other than a single `chunked`.
@@ -360,29 +367,14 @@ module Raptor
     # @rbs (TCPSocket socket, Integer id, String buffer, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, Reactor reactor, Integer request_count, String remote_addr, String url_scheme, ?persisted: bool) -> void
     def fallback_to_reactor: (TCPSocket socket, Integer id, String buffer, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, Reactor reactor, Integer request_count, String remote_addr, String url_scheme, ?persisted: bool) -> void
 
-    # Writes a 413 response and closes the socket.
+    # Writes an error response and closes the rejected connection.
     #
     # @param socket [TCPSocket] the client socket
+    # @param status [Integer] the rejection status
     # @return [void]
     #
-    # @rbs (TCPSocket socket) -> void
-    def reject_oversized: (TCPSocket socket) -> void
-
-    # Writes a 400 response and closes the socket.
-    #
-    # @param socket [TCPSocket] the client socket
-    # @return [void]
-    #
-    # @rbs (TCPSocket socket) -> void
-    def reject_malformed: (TCPSocket socket) -> void
-
-    # Writes a 501 response and closes the socket.
-    #
-    # @param socket [TCPSocket] the client socket
-    # @return [void]
-    #
-    # @rbs (TCPSocket socket) -> void
-    def reject_unsupported_encoding: (TCPSocket socket) -> void
+    # @rbs (TCPSocket socket, Integer status) -> void
+    def reject_request: (TCPSocket socket, Integer status) -> void
 
     # Builds a Rack environment hash from parsed HTTP request data.
     #
