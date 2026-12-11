@@ -365,10 +365,43 @@ module Raptor
 
       frames = perform_stream_request(app)
 
-      assert_equal [HEADERS_FRAME_TYPE, HEADERS_FRAME_TYPE, DATA_FRAME_TYPE, DATA_FRAME_TYPE], frames.map { |frame| frame.getbyte(3) }
       assert_equal ["103", "200"], decode_header_blocks(frames).map { |headers| headers.assoc(":status").last }
+      data = frames.select { |frame| frame.getbyte(3) == DATA_FRAME_TYPE }
+      assert_equal "body", data.map { |frame| frame.byteslice(9..) }.join
+      assert_operator data.last.getbyte(4), :anybits?, Http2::FLAG_END_STREAM
       assert_equal [200, { "content-type" => "text/plain" }, nil], callback_arguments.drop(1)
       assert_equal 1, closed
+    end
+
+    def test_perform_stream_request_resumes_array_bodies_after_window_updates
+      [0, 2].each do |window|
+        flow_control = Http2::FlowControl.new
+        flow_control.set_initial_stream_window(window)
+        frames = []
+        closed = 0
+        body = ["abcde"]
+        body.define_singleton_method(:close) { closed += 1 }
+        app = proc { [200, {}, body] }
+
+        thread = Thread.new { perform_stream_request(app, flow_control: flow_control, frames: frames) }
+        wait_until { thread.status == "sleep" }
+
+        assert_equal "200", decode_header_blocks(frames).first.assoc(":status").last
+        data = frames.select { |frame| frame.getbyte(3) == DATA_FRAME_TYPE }
+        assert_equal "abcde".byteslice(0, window), data.map { |frame| frame.byteslice(9..) }.join
+        refute_operator frames.last.getbyte(4), :anybits?, Http2::FLAG_END_STREAM
+
+        flow_control.add_stream_window(1, 5 - window)
+        frames = Timeout.timeout(5) { thread.value }
+
+        data = frames.select { |frame| frame.getbyte(3) == DATA_FRAME_TYPE }
+        assert_equal "abcde", data.map { |frame| frame.byteslice(9..) }.join
+        assert_operator data.last.getbyte(4), :anybits?, Http2::FLAG_END_STREAM
+        assert_equal 1, closed
+      ensure
+        flow_control&.close
+        thread&.join
+      end
     end
 
     def test_perform_stream_request_writes_response_trailers
@@ -691,8 +724,7 @@ module Raptor
 
     private
 
-    def perform_stream_request(app, flow_control: Http2::FlowControl.new, on_error: nil)
-      frames = []
+    def perform_stream_request(app, flow_control: Http2::FlowControl.new, on_error: nil, frames: [])
       writer = Object.new
       writer.define_singleton_method(:write_frames) { |_socket, outgoing| frames.concat(outgoing) }
       handler = Http2.new(app, 9292, http2_options: { max_concurrent_streams: 100 }, on_error: on_error)

@@ -33,6 +33,21 @@ module Raptor
       end
     end
 
+    def test_array_responses_across_frame_boundaries
+      bodies = { "/empty" => "", "/small" => "abcde", "/frame" => "a" * 16_384, "/large" => "b" * 16_385 }
+      @options[:app] = proc { |env| [200, {}, [bodies.fetch(env[Rack::PATH_INFO])]] }
+
+      with_http2_server do |port|
+        bodies.each do |path, body|
+          responses = http2_get(port, path)
+
+          assert_equal 1, responses.size
+          assert_equal "200", responses.first[:status]
+          assert_equal body, responses.first[:body]
+        end
+      end
+    end
+
     def test_reset_content_has_zero_length_and_no_data
       @options[:app] = proc { |_env| [205, { "content-length" => "5" }, ["hello"]] }
 

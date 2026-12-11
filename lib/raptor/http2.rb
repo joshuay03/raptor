@@ -1264,6 +1264,30 @@ module Raptor
         return "0"
       end
 
+      if body.instance_of?(Array) && body.size == 1 && body.first.is_a?(String) &&
+          body.first.bytesize <= MAX_FRAME_SIZE && trailers.empty?
+        chunk = body.first
+        granted = chunk.empty? ? 0 : flow_control.try_acquire(stream_id, chunk.bytesize)
+        if granted == chunk.bytesize
+          writer.write_frames(socket, [
+            parser.build_frame(:headers, FLAG_END_HEADERS, stream_id, encoded_headers),
+            parser.build_frame(:data, FLAG_END_STREAM, stream_id, chunk)
+          ])
+          yield if block_given?
+          return chunk.bytesize.to_s
+        elsif granted.positive?
+          writer.write_frames(socket, [
+            parser.build_frame(:headers, FLAG_END_HEADERS, stream_id, encoded_headers),
+            parser.build_frame(:data, 0, stream_id, chunk.byteslice(0, granted))
+          ])
+          yield if block_given?
+          stream = ResponseStream.new(socket, writer, flow_control, stream_id, trailers)
+          stream.write(chunk.byteslice(granted..))
+          stream.close
+          return chunk.bytesize.to_s
+        end
+      end
+
       writer.write_frames(socket, [parser.build_frame(:headers, FLAG_END_HEADERS, stream_id, encoded_headers)])
       yield if block_given?
 
