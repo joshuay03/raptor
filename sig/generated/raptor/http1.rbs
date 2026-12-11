@@ -28,14 +28,6 @@ module Raptor
 
     CONTINUE_RESPONSE: ::String
 
-    BAD_REQUEST_RESPONSE: ::String
-
-    CONTENT_TOO_LARGE_RESPONSE: ::String
-
-    INTERNAL_SERVER_ERROR_RESPONSE: ::String
-
-    NOT_IMPLEMENTED_RESPONSE: ::String
-
     CHUNKED_TERMINATOR: ::String
 
     CONNECTION_CLOSE: ::String
@@ -454,10 +446,11 @@ module Raptor
     # @param headers [Hash] response headers from the Rack application
     # @param chunked [Boolean] whether to use chunked transfer encoding
     # @param keep_alive [Boolean] whether to send a keep-alive connection header
+    # @yield before writing response output
     # @return [void]
     #
-    # @rbs (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, chunked: bool, keep_alive: bool) -> void
-    def write_detached_response: (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, chunked: bool, keep_alive: bool) -> void
+    # @rbs (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, chunked: bool, keep_alive: bool) ?{ () -> void } -> void
+    def write_detached_response: (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, chunked: bool, keep_alive: bool) ?{ () -> void } -> void
 
     # Writes a complete HTTP response to the socket.
     #
@@ -478,7 +471,7 @@ module Raptor
     # @param status [Object] the status value to validate
     # @return [void]
     # @raise [TypeError] if status is not an Integer
-    # @raise [ArgumentError] if status is less than 100
+    # @raise [ArgumentError] if status is outside the three-digit range
     #
     # @rbs (untyped status) -> void
     def validate_status: (untyped status) -> void
@@ -493,14 +486,14 @@ module Raptor
     # @rbs (Hash[String, String | Array[String]] headers) -> Hash[String, String | Array[String]]
     def normalize_headers: (Hash[String, String | Array[String]] headers) -> Hash[String, String | Array[String]]
 
-    # Raises when the headers include entries forbidden for the response
-    # status (`content-type` or `content-length` on a 204, 304, or 1xx).
+    # Removes framing headers forbidden for the response status and
+    # validates any remaining content length.
     #
     # @param headers [Hash] normalized response headers
     # @param status [Integer] HTTP status code
     # @param no_entity_body [Boolean] whether the status forbids an entity body
     # @return [void]
-    # @raise [ArgumentError] if a forbidden header is present for the status
+    # @raise [ArgumentError] if the content length is invalid
     #
     # @rbs (Hash[String, String | Array[String]] headers, Integer status, bool no_entity_body) -> void
     def validate_headers: (Hash[String, String | Array[String]] headers, Integer status, bool no_entity_body) -> void
@@ -526,18 +519,15 @@ module Raptor
     # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, ^(TCPSocket) -> void response_hijack) -> void
     def write_hijacked_response: (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, ^(TCPSocket) -> void response_hijack) -> void
 
-    # Writes a response with no entity body, adding a zero
-    # `Content-Length` when the status may carry a body but none was
-    # supplied.
+    # Writes response headers without an entity body.
     #
     # @param socket [TCPSocket] the client socket
     # @param response [String] the status line accumulated so far
     # @param headers [Hash] normalized response headers
-    # @param no_entity_body [Boolean] whether the response status forbids an entity body
     # @return [void]
     #
-    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, bool no_entity_body) -> void
-    def write_no_body_response: (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, bool no_entity_body) -> void
+    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers) -> void
+    def write_no_body_response: (TCPSocket socket, String response, Hash[String, String | Array[String]] headers) -> void
 
     # Writes a complete response with a body. Emits a `Content-Length`
     # when the total size is known upfront, otherwise chunked encoding on
@@ -616,11 +606,12 @@ module Raptor
     # @param response [String] headers already serialized, to be written before the body
     # @param body [Object] any object responding to each
     # @param use_chunked [Boolean] whether to use chunked transfer encoding
+    # @param content_length [Integer, nil] the declared response length, when known
     # @return [void]
     # @raise [TypeError] if any yielded chunk is not a String
     #
-    # @rbs (TCPSocket socket, String response, untyped body, bool use_chunked) -> void
-    def write_enumerable_body: (TCPSocket socket, String response, untyped body, bool use_chunked) -> void
+    # @rbs (TCPSocket socket, String response, untyped body, bool use_chunked, Integer? content_length) -> void
+    def write_enumerable_body: (TCPSocket socket, String response, untyped body, bool use_chunked, Integer? content_length) -> void
 
     # Writes response bytes within the configured write timeout.
     #

@@ -391,7 +391,91 @@ module Raptor
 
         assert_equal 200, response.code.to_i
         assert_equal "text/plain", response["content-type"]
+        assert_equal "12", response["content-length"]
         assert_empty response.body.to_s
+      end
+    end
+
+    def test_head_omits_unknown_content_length_without_enumerating_body
+      @options[:app] = proc do |env|
+        body = Enumerator.new do |stream|
+          raise "HEAD must not enumerate the body" if env[Rack::REQUEST_METHOD] == "HEAD"
+
+          stream << "hello"
+        end
+        [200, {}.freeze, body]
+      end
+
+      with_server do |uri|
+        response = Net::HTTP.start(uri.host, uri.port) { |http| http.head("/") }
+
+        assert_equal "200", response.code
+        assert_nil response["content-length"]
+        assert_nil response.body
+      end
+    end
+
+    def test_corrects_known_response_length_before_processing_pipeline
+      @options[:app] = proc do |env|
+        body = env[Rack::PATH_INFO] == "/first" ? "hello" : "second"
+        [200, { "content-length" => ["2"] }, [body]]
+      end
+
+      with_server do |uri|
+        response = raw_request(uri, "GET /first HTTP/1.1\r\nHost: localhost\r\n\r\n" \
+          "GET /second HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+
+        assert_match(/content-length: 5\r\n/i, response)
+        assert_match(/\r\n\r\nhelloHTTP\/1.1 200 OK/, response)
+        assert_match(/content-length: 6\r\n/i, response)
+        assert_match(/\r\n\r\nsecond\z/, response)
+      end
+    end
+
+    def test_closes_mismatched_enumerable_responses_without_processing_pipeline
+      @options[:on_error] = proc { |_env, _error| }
+      @options[:app] = proc do |env|
+        length = env[Rack::PATH_INFO] == "/short" ? "10" : "3"
+        [200, { "content-length" => length }, ["hello"].each]
+      end
+
+      with_server do |uri|
+        { "/short" => "hello", "/long" => "hel" }.each do |path, body|
+          response = Timeout.timeout(5) do
+            raw_request(uri, "GET #{path} HTTP/1.1\r\nHost: localhost\r\n\r\n" \
+              "GET /next HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+          end
+
+          assert_equal 1, response.scan("HTTP/1.1").size
+          assert_equal body, response.split("\r\n\r\n", 2).last
+        end
+      end
+    end
+
+    def test_strips_forbidden_framing_headers_from_no_content_responses
+      @options[:app] = proc do |_env|
+        [204, { "content-length" => "5", "transfer-encoding" => "chunked" }, ["hello"]]
+      end
+
+      with_server do |uri|
+        response = Net::HTTP.get_response(uri)
+
+        assert_equal "204", response.code
+        assert_nil response["content-length"]
+        assert_nil response["transfer-encoding"]
+        assert_nil response.body
+      end
+    end
+
+    def test_preserves_not_modified_representation_length
+      @options[:app] = proc { |_env| [304, { "content-length" => "5" }, []] }
+
+      with_server do |uri|
+        response = Net::HTTP.get_response(uri)
+
+        assert_equal "304", response.code
+        assert_equal "5", response["content-length"]
+        assert_nil response.body
       end
     end
 
@@ -415,6 +499,18 @@ module Raptor
           assert_equal "Chunk by chunk", response.body
           assert_equal closed_before + 1, http.get("/closed").body.to_i
         end
+      end
+    end
+
+    def test_http10_unknown_length_response_closes_despite_keepalive_request
+      with_server("enumerable_body.ru") do |uri|
+        response = Timeout.timeout(5) do
+          raw_request(uri, "GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n")
+        end
+
+        assert_match(/connection: close\r\n/i, response)
+        refute_match(/transfer-encoding:/i, response)
+        assert_match(/\r\n\r\nChunk by chunk\z/, response)
       end
     end
 
@@ -720,6 +816,23 @@ module Raptor
         response = Net::HTTP.get_response(uri)
 
         assert_equal 500, response.code.to_i
+      end
+    end
+
+    def test_invalid_response_status_returns_500_before_output_starts
+      @options[:on_error] = proc { |_env, _error| }
+      @options[:app] = proc do |env|
+        status = env[Rack::PATH_INFO] == "/" ? 200 : env[Rack::PATH_INFO].delete_prefix("/").to_i
+        [status, {}, ["hello"]]
+      end
+
+      with_server do |uri|
+        [99, 1000].each do |status|
+          response = Net::HTTP.start(uri.host, uri.port) { |http| http.get("/#{status}") }
+
+          assert_equal "500", response.code
+          assert_equal "", response.body
+        end
       end
     end
 

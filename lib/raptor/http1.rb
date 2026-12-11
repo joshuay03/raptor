@@ -33,18 +33,14 @@ module Raptor
     HTTP_11 = "HTTP/1.1"
     STATUS_LINE_CACHE_10 = Hash.new do |cache, status|
       reason = Rack::Utils::HTTP_STATUS_CODES[status]
-      cache[status] = "#{HTTP_10} #{status}#{reason ? " #{reason}" : ""}\r\n".freeze
+      cache[status] = "#{HTTP_10} #{status} #{reason}\r\n".freeze
     end
     STATUS_LINE_CACHE_11 = Hash.new do |cache, status|
       reason = Rack::Utils::HTTP_STATUS_CODES[status]
-      cache[status] = "#{HTTP_11} #{status}#{reason ? " #{reason}" : ""}\r\n".freeze
+      cache[status] = "#{HTTP_11} #{status} #{reason}\r\n".freeze
     end
 
     CONTINUE_RESPONSE = "HTTP/1.1 100 Continue\r\n\r\n"
-    BAD_REQUEST_RESPONSE = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-    CONTENT_TOO_LARGE_RESPONSE = "HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-    INTERNAL_SERVER_ERROR_RESPONSE = "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-    NOT_IMPLEMENTED_RESPONSE = "HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     CHUNKED_TERMINATOR = "0\r\n\r\n"
 
     CONNECTION_CLOSE = "close"
@@ -695,8 +691,9 @@ module Raptor
           if detached
             chunked = rack_env[Rack::SERVER_PROTOCOL] == HTTP_11
             keep_alive = chunked && keep_alive?(rack_env, request_count)
-            response_started = true
-            write_detached_response(socket, status, headers, chunked: chunked, keep_alive: keep_alive)
+            write_detached_response(socket, status, headers, chunked: chunked, keep_alive: keep_alive) do
+              response_started = true
+            end
             finished = proc do |reason|
               error = IOError.new("detached response closed") unless reason == :closed
               write_access_log(rack_env, status, "-", remote_addr) if @access_log_io
@@ -719,9 +716,14 @@ module Raptor
           else
             streaming = body.respond_to?(:call) && !body.respond_to?(:each)
             keep_alive = (hijacked || streaming) ? false : keep_alive?(rack_env, request_count)
+            if keep_alive && !no_body && rack_env[Rack::SERVER_PROTOCOL] == HTTP_10 &&
+                !headers[Rack::CONTENT_LENGTH] && !calculate_content_length(body)
+              keep_alive = false
+            end
             response_size = response_size(headers, body) if @access_log_io && !hijacked
-            response_started = true
-            write_response(socket, rack_env, status, headers, body, keep_alive: keep_alive)
+            write_response(socket, rack_env, status, headers, body, keep_alive: keep_alive) do
+              response_started = true
+            end
             body.finish(:closed) if body.is_a?(DetachedBody)
           end
         end
@@ -766,12 +768,11 @@ module Raptor
           if response
             write_response(socket, rack_env || {}, *response) { response_started = true }
           else
-            response_started = true
-            socket.write(INTERNAL_SERVER_ERROR_RESPONSE)
+            write_response(socket, rack_env || {}, 500, {}, []) { response_started = true }
           end
         rescue => fallback_error
           Log.rescued_error(fallback_error)
-          socket.write(INTERNAL_SERVER_ERROR_RESPONSE) rescue nil unless response_started
+          write_response(socket, rack_env || {}, 500, {}, []) rescue nil unless response_started
         end
       end
 
@@ -824,7 +825,7 @@ module Raptor
     #
     # @rbs (TCPSocket socket) -> void
     def reject_oversized(socket)
-      socket.write(CONTENT_TOO_LARGE_RESPONSE) rescue nil
+      write_response(socket, { Rack::SERVER_PROTOCOL => HTTP_11 }, 413, {}, []) rescue nil
       socket.close rescue nil
     end
 
@@ -835,7 +836,7 @@ module Raptor
     #
     # @rbs (TCPSocket socket) -> void
     def reject_malformed(socket)
-      socket.write(BAD_REQUEST_RESPONSE) rescue nil
+      write_response(socket, { Rack::SERVER_PROTOCOL => HTTP_11 }, 400, {}, []) rescue nil
       socket.close rescue nil
     end
 
@@ -846,7 +847,7 @@ module Raptor
     #
     # @rbs (TCPSocket socket) -> void
     def reject_unsupported_encoding(socket)
-      socket.write(NOT_IMPLEMENTED_RESPONSE) rescue nil
+      write_response(socket, { Rack::SERVER_PROTOCOL => HTTP_11 }, 501, {}, []) rescue nil
       socket.close rescue nil
     end
 
@@ -871,7 +872,9 @@ module Raptor
         socket
       end
       env[Rack::RACK_EARLY_HINTS] = proc do |hints|
-        send_early_hints(socket, hints) rescue nil
+        send_early_hints(socket, hints) if env[Rack::SERVER_PROTOCOL] == HTTP_11
+      rescue IOError, SystemCallError
+        nil
       end
 
       unless env.key?(Rack::PATH_INFO)
@@ -1016,9 +1019,10 @@ module Raptor
     # @param headers [Hash] response headers from the Rack application
     # @param chunked [Boolean] whether to use chunked transfer encoding
     # @param keep_alive [Boolean] whether to send a keep-alive connection header
+    # @yield before writing response output
     # @return [void]
     #
-    # @rbs (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, chunked: bool, keep_alive: bool) -> void
+    # @rbs (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, chunked: bool, keep_alive: bool) ?{ () -> void } -> void
     def write_detached_response(socket, status, headers, chunked:, keep_alive:)
       validate_status(status)
       headers = normalize_headers(headers)
@@ -1030,6 +1034,7 @@ module Raptor
       response = build_status_line(chunked ? HTTP_11 : HTTP_10, status)
       HttpParser.format_headers(response, headers)
       response << "\r\n"
+      yield if block_given?
       socket_write(socket, response)
     end
 
@@ -1047,10 +1052,11 @@ module Raptor
     # @rbs (TCPSocket socket, Hash[String, untyped] env, Integer status, Hash[String, String | Array[String]] headers, untyped body, ?keep_alive: bool) ?{ () -> void } -> void
     def write_response(socket, env, status, headers, body, keep_alive: false)
       validate_status(status)
-      response_hijack = headers.is_a?(Hash) ? headers.delete(Rack::RACK_HIJACK) : nil
+      response_hijack = headers.is_a?(Hash) ? headers[Rack::RACK_HIJACK] : nil
       headers = normalize_headers(headers)
       no_entity_body = Http.no_entity_body_status?(status)
       validate_headers(headers, status, no_entity_body)
+      headers.delete(Rack::TRANSFER_ENCODING)
 
       headers["connection"] = keep_alive ? CONNECTION_KEEPALIVE : CONNECTION_CLOSE
 
@@ -1066,7 +1072,11 @@ module Raptor
       if response_hijack
         write_hijacked_response(socket, response, headers, response_hijack)
       elsif no_body
-        write_no_body_response(socket, response, headers, no_entity_body)
+        unless no_entity_body || headers.key?(Rack::CONTENT_LENGTH)
+          length = calculate_content_length(body)
+          headers[Rack::CONTENT_LENGTH] = length.to_s if length
+        end
+        write_no_body_response(socket, response, headers)
       else
         write_full_response(socket, response, headers, body, http_version)
       end
@@ -1081,12 +1091,12 @@ module Raptor
     # @param status [Object] the status value to validate
     # @return [void]
     # @raise [TypeError] if status is not an Integer
-    # @raise [ArgumentError] if status is less than 100
+    # @raise [ArgumentError] if status is outside the three-digit range
     #
     # @rbs (untyped status) -> void
     def validate_status(status)
       raise TypeError, "status must be an Integer" unless status.is_a?(Integer)
-      raise ArgumentError, "status must be >= 100" unless status >= 100
+      raise ArgumentError, "status must be between 100 and 999" unless status.between?(100, 999)
     end
 
     # Returns a normalized copy of the response headers with lowercased
@@ -1118,20 +1128,28 @@ module Raptor
       normalized
     end
 
-    # Raises when the headers include entries forbidden for the response
-    # status (`content-type` or `content-length` on a 204, 304, or 1xx).
+    # Removes framing headers forbidden for the response status and
+    # validates any remaining content length.
     #
     # @param headers [Hash] normalized response headers
     # @param status [Integer] HTTP status code
     # @param no_entity_body [Boolean] whether the status forbids an entity body
     # @return [void]
-    # @raise [ArgumentError] if a forbidden header is present for the status
+    # @raise [ArgumentError] if the content length is invalid
     #
     # @rbs (Hash[String, String | Array[String]] headers, Integer status, bool no_entity_body) -> void
     def validate_headers(headers, status, no_entity_body)
       if no_entity_body
-        raise ArgumentError, "content-type must not be present for status #{status}" if headers.key?(Rack::CONTENT_TYPE)
-        raise ArgumentError, "content-length must not be present for status #{status}" if headers.key?(Rack::CONTENT_LENGTH)
+        headers.delete(Rack::CONTENT_TYPE)
+        headers.delete(Rack::TRANSFER_ENCODING)
+        headers.delete(Rack::CONTENT_LENGTH) unless status == 304
+      end
+
+      if (length = headers[Rack::CONTENT_LENGTH])
+        length = length.first if length.is_a?(Array) && length.size == 1
+        raise ArgumentError, "invalid content-length" unless length.is_a?(String) && length.match?(/\A[0-9]+\z/)
+
+        headers[Rack::CONTENT_LENGTH] = length
       end
     end
 
@@ -1167,22 +1185,15 @@ module Raptor
       response_hijack.call(socket)
     end
 
-    # Writes a response with no entity body, adding a zero
-    # `Content-Length` when the status may carry a body but none was
-    # supplied.
+    # Writes response headers without an entity body.
     #
     # @param socket [TCPSocket] the client socket
     # @param response [String] the status line accumulated so far
     # @param headers [Hash] normalized response headers
-    # @param no_entity_body [Boolean] whether the response status forbids an entity body
     # @return [void]
     #
-    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, bool no_entity_body) -> void
-    def write_no_body_response(socket, response, headers, no_entity_body)
-      unless no_entity_body
-        headers[Rack::CONTENT_LENGTH] = "0" unless headers.key?(Rack::CONTENT_LENGTH) || headers.key?(Rack::TRANSFER_ENCODING)
-      end
-
+    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers) -> void
+    def write_no_body_response(socket, response, headers)
       HttpParser.format_headers(response, headers)
       response << "\r\n"
       socket_write(socket, response)
@@ -1214,13 +1225,11 @@ module Raptor
       content_length = headers[Rack::CONTENT_LENGTH]&.to_i
       use_chunked = false
 
-      if !content_length || content_length.zero?
-        calculated_length = calculate_content_length(body)
-        if calculated_length
-          content_length = calculated_length
-        elsif http_version == HTTP_11 && !headers.key?(Rack::TRANSFER_ENCODING)
-          use_chunked = true
-        end
+      calculated_length = calculate_content_length(body)
+      if calculated_length
+        content_length = calculated_length
+      elsif !content_length && http_version == HTTP_11 && !headers.key?(Rack::TRANSFER_ENCODING)
+        use_chunked = true
       end
 
       if content_length && content_length >= 0
@@ -1237,7 +1246,7 @@ module Raptor
       elsif body.respond_to?(:to_ary)
         write_array_body(socket, response, body.to_ary, use_chunked)
       elsif body.respond_to?(:each)
-        write_enumerable_body(socket, response, body, use_chunked)
+        write_enumerable_body(socket, response, body, use_chunked, content_length)
       else
         raise TypeError, "body must respond to each, to_ary, or to_path"
       end
@@ -1371,11 +1380,12 @@ module Raptor
     # @param response [String] headers already serialized, to be written before the body
     # @param body [Object] any object responding to each
     # @param use_chunked [Boolean] whether to use chunked transfer encoding
+    # @param content_length [Integer, nil] the declared response length, when known
     # @return [void]
     # @raise [TypeError] if any yielded chunk is not a String
     #
-    # @rbs (TCPSocket socket, String response, untyped body, bool use_chunked) -> void
-    def write_enumerable_body(socket, response, body, use_chunked)
+    # @rbs (TCPSocket socket, String response, untyped body, bool use_chunked, Integer? content_length) -> void
+    def write_enumerable_body(socket, response, body, use_chunked, content_length)
       if use_chunked
         socket_write(socket, response)
         buffer = +""
@@ -1388,12 +1398,20 @@ module Raptor
         end
         socket_write(socket, CHUNKED_TERMINATOR)
       else
+        socket_write(socket, response)
+        remaining = content_length
         body.each do |chunk|
           raise TypeError, "body must yield String values" unless chunk.is_a?(String)
 
-          response << chunk
+          if remaining
+            socket_write(socket, chunk.byteslice(0, remaining))
+            remaining -= chunk.bytesize
+            raise Http::WriteError if remaining.negative?
+          else
+            socket_write(socket, chunk)
+          end
         end
-        socket_write(socket, response)
+        raise Http::WriteError if remaining && remaining.positive?
       end
     end
 
