@@ -156,6 +156,7 @@ module Raptor
       content_length = env[Http::CONTENT_LENGTH]
 
       if transfer_encoding
+        return :malformed if env[Rack::SERVER_PROTOCOL] == HTTP_10
         return :malformed if content_length
 
         encodings = transfer_encoding.downcase.split(",").map(&:strip).reject(&:empty?)

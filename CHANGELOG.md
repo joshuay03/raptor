@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Reject HTTP/1.0 requests with `Transfer-Encoding`
+
 ## [0.29.1] - 2026-12-11
 
 - Correct HTTP/1 CONNECT response framing and connection handling

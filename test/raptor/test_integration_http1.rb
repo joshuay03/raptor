@@ -1300,6 +1300,22 @@ module Raptor
       end
     end
 
+    def test_http10_transfer_encoding_is_rejected_without_dispatching_pipeline
+      @options[:app] = proc { |_env| [200, {}, ["dispatched"]] }
+
+      with_server do |uri|
+        response = Timeout.timeout(5) do
+          raw_request(uri, "POST / HTTP/1.0\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n" \
+            "1\r\nx\r\n0\r\n\r\nGET /after HTTP/1.0\r\n\r\n")
+        end
+
+        assert_match(%r{\AHTTP/1\.[01] 400 }, response)
+        assert_equal 1, response.scan(%r{HTTP/1\.[01] \d{3} }).size
+        refute_includes response, "dispatched"
+        assert_match(/\r\nconnection: close\r\n/i, response)
+      end
+    end
+
     def test_transfer_encoding_ignores_empty_list_elements
       with_server("rack_input.ru") do |uri|
         [",chunked", "chunked,", ", ,chunked, ,"].each do |encoding|
