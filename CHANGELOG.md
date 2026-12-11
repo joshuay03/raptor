@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- Ignore `Content_Type` request header aliases
 - Reject HTTP/1.0 requests with `Transfer-Encoding`
 
 ## [0.29.1] - 2026-12-11

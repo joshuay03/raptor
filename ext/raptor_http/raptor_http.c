@@ -185,6 +185,7 @@ static void parse_header(raptor_parser *parser, const char *field, const char *v
   int cookie = field_len == 6 && memcmp(normalized, "COOKIE", 6) == 0;
   if (underscored && (content_length || transfer_encoding))
     rb_raise(eHttpParserError, "invalid framing header name");
+  if (underscored && content_type) return;
 
   size_t key_len = field_len;
   if (content_length || content_type) {

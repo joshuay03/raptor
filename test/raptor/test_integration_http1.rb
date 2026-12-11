@@ -1236,6 +1236,17 @@ module Raptor
       end
     end
 
+    def test_content_type_underscore_alias_does_not_set_content_type
+      @options[:app] = proc { |env| [200, {}, [env.fetch("CONTENT_TYPE", "absent")]] }
+
+      with_server do |uri|
+        response = raw_request(uri, "GET / HTTP/1.1\r\nHost: localhost\r\nContent_Type: forged\r\nConnection: close\r\n\r\n")
+
+        assert_match(%r{\AHTTP/1.1 200 }, response)
+        assert_equal "absent", response.split("\r\n\r\n", 2).last
+      end
+    end
+
     def test_framing_aliases_are_rejected_before_100_continue
       with_server do |uri|
         ["Content_Length: 1", "Transfer_Encoding: chunked"].each do |alias_header|
