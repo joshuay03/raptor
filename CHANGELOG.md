@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.2] - 2026-12-11
+
 - Validate protocol upgrades before handing over HTTP/1 connections
 - Suppress response bodies for status 205
 - Ignore `Content_Type` request header aliases
