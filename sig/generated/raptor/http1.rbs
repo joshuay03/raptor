@@ -233,12 +233,11 @@ module Raptor
     # return.
     #
     # @param socket [TCPSocket] the socket to read from
-    # @return [String] the thread-local buffer, freshly populated
-    # @raise [IO::WaitReadable] if no bytes are ready to read
+    # @return [String, nil] the populated thread-local buffer, or nil when no bytes are ready
     # @raise [EOFError, IOError, SystemCallError] if the connection is closed or fails
     #
-    # @rbs (TCPSocket socket) -> String
-    def read_into_thread_buffer: (TCPSocket socket) -> String
+    # @rbs (TCPSocket socket) -> String?
+    def read_into_thread_buffer: (TCPSocket socket) -> String?
 
     # Runs a fresh HTTP/1.x parse against `buffer`.
     #

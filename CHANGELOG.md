@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Avoid redundant readiness checks for HTTP/1 keep-alive reads
+
 ## [0.29.2] - 2026-12-11
 
 - Validate protocol upgrades before handing over HTTP/1 connections

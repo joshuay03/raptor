@@ -366,11 +366,13 @@ module Raptor
     def eager_accept(socket, id, reactor, thread_pool, remote_addr, url_scheme)
       begin
         buffer = read_into_thread_buffer(socket)
-      rescue IO::WaitReadable
-        reactor.add(id: id, socket: socket, remote_addr: remote_addr, url_scheme: url_scheme)
-        return
       rescue EOFError, IOError, SystemCallError
         socket.close rescue nil
+        return
+      end
+
+      unless buffer
+        reactor.add(id: id, socket: socket, remote_addr: remote_addr, url_scheme: url_scheme)
         return
       end
 
@@ -495,18 +497,15 @@ module Raptor
         if pipelined
           buffer = pipelined
         else
-          unless resumed || socket.wait_readable(0)
-            reactor.persist(socket, id, request_count, remote_addr: remote_addr, url_scheme: url_scheme)
+          begin
+            buffer = read_into_thread_buffer(socket)
+          rescue EOFError, IOError, SystemCallError
+            socket.close rescue nil
             return
           end
 
-          begin
-            buffer = read_into_thread_buffer(socket)
-          rescue IO::WaitReadable
+          unless buffer
             reactor.persist(socket, id, request_count, remote_addr: remote_addr, url_scheme: url_scheme)
-            return
-          rescue EOFError, IOError, SystemCallError
-            socket.close rescue nil
             return
           end
         end
@@ -586,14 +585,15 @@ module Raptor
     # return.
     #
     # @param socket [TCPSocket] the socket to read from
-    # @return [String] the thread-local buffer, freshly populated
-    # @raise [IO::WaitReadable] if no bytes are ready to read
+    # @return [String, nil] the populated thread-local buffer, or nil when no bytes are ready
     # @raise [EOFError, IOError, SystemCallError] if the connection is closed or fails
     #
-    # @rbs (TCPSocket socket) -> String
+    # @rbs (TCPSocket socket) -> String?
     def read_into_thread_buffer(socket)
       buffer = ThreadLocals.fetch(:raptor_read_buffer) { String.new(capacity: READ_BUFFER_SIZE) }
-      socket.read_nonblock(READ_BUFFER_SIZE, buffer)
+      result = socket.read_nonblock(READ_BUFFER_SIZE, buffer, exception: false)
+      return if result == :wait_readable
+      raise EOFError unless result
 
       while socket.respond_to?(:pending) && socket.pending.positive?
         buffer << socket.read_nonblock(socket.pending)

@@ -62,10 +62,7 @@ module Raptor
       thread_pool.define_singleton_method(:queue_size) { 1 }
       thread_pool.define_singleton_method(:<<) { |work| queued << work }
 
-      socket = Object.new
-      socket.define_singleton_method(:wait_readable) { |_| true }
-
-      handler.eager_keepalive(socket, 1, nil, thread_pool, 1, "127.0.0.1", "http")
+      handler.eager_keepalive(Object.new, 1, nil, thread_pool, 1, "127.0.0.1", "http")
 
       assert_equal 1, queued.length
       refute processed
@@ -98,16 +95,11 @@ module Raptor
       assert_empty queued
     end
 
-    def test_eager_keepalive_persists_idle_connections
+    def test_eager_keepalive_handles_idle_and_closed_connections
       handler = Http1.allocate
       handler.instance_variable_set(:@running, AtomicBoolean.new(true))
 
-      timeout = nil
-      socket = Object.new
-      socket.define_singleton_method(:wait_readable) do |value|
-        timeout = value
-        false
-      end
+      socket, peer = Socket.pair(:UNIX, :STREAM)
 
       persisted = nil
       reactor = Object.new
@@ -115,8 +107,16 @@ module Raptor
 
       handler.eager_keepalive(socket, 1, reactor, nil, 2, "127.0.0.1", "http")
 
-      assert_equal 0, timeout
       assert_equal [[socket, 1, 2], { remote_addr: "127.0.0.1", url_scheme: "http" }], persisted
+      refute socket.closed?
+
+      peer.close
+      handler.eager_keepalive(socket, 1, reactor, nil, 2, "127.0.0.1", "http")
+
+      assert socket.closed?
+    ensure
+      socket&.close
+      peer&.close
     end
 
     def test_write_response_corks_socket_only_for_streamed_bodies
