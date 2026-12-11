@@ -35,7 +35,7 @@ module Raptor
     #
     # @rbs (Integer status) -> bool
     def self.no_entity_body_status?(status)
-      (status >= 100 && status < 200) || status == 204 || status == 304
+      (status >= 100 && status < 200) || status == 204 || status == 205 || status == 304
     end
 
     # Writes `string` in full, retrying on partial writes. Bounded by

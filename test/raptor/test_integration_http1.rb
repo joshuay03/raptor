@@ -511,6 +511,30 @@ module Raptor
       end
     end
 
+    def test_reset_content_has_zero_length_before_processing_pipeline
+      @options[:app] = proc do |env|
+        if env[Rack::PATH_INFO] == "/reset"
+          [205, { "content-length" => "5", "transfer-encoding" => "chunked" }, ["hello"]]
+        else
+          [200, {}, ["after"]]
+        end
+      end
+
+      with_server do |uri|
+        response = Timeout.timeout(5) do
+          raw_request(uri, "GET /reset HTTP/1.1\r\nHost: localhost\r\n\r\n" \
+            "GET /after HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        end
+        head, rest = response.split("\r\n\r\n", 2)
+
+        assert_match(%r{\AHTTP/1.1 205 }, head)
+        assert_match(/\r\ncontent-length: 0\r\n/i, "#{head}\r\n")
+        refute_match(/transfer-encoding/i, head)
+        assert_match(%r{\AHTTP/1.1 200 }, rest)
+        assert_equal "after", rest.split("\r\n\r\n", 2).last
+      end
+    end
+
     def test_preserves_not_modified_representation_length
       @options[:app] = proc { |_env| [304, { "content-length" => "5" }, []] }
 

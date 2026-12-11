@@ -1252,6 +1252,7 @@ module Raptor
       parser = Http2Parser.new
 
       headers = { "date" => Time.now.httpdate }.merge(headers)
+      headers[Rack::CONTENT_LENGTH] = "0" if status == 205
       encoded_headers = parser.encode_response_headers(status, headers)
       flow_control.check(stream_id)
       no_body = request_method == "HEAD" || Http.no_entity_body_status?(status)

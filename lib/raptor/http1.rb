@@ -1170,7 +1170,9 @@ module Raptor
     #
     # @rbs (Hash[String, String | Array[String]] headers, Integer status, bool no_entity_body) -> void
     def validate_headers(headers, status, no_entity_body)
-      if no_entity_body
+      if status == 205
+        headers[Rack::CONTENT_LENGTH] = "0"
+      elsif no_entity_body
         headers.delete(Rack::CONTENT_TYPE)
         headers.delete(Rack::TRANSFER_ENCODING)
         headers.delete(Rack::CONTENT_LENGTH) unless status == 304

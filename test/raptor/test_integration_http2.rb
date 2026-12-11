@@ -33,6 +33,18 @@ module Raptor
       end
     end
 
+    def test_reset_content_has_zero_length_and_no_data
+      @options[:app] = proc { |_env| [205, { "content-length" => "5" }, ["hello"]] }
+
+      with_http2_server do |port|
+        response = http2_get(port, "/").first
+
+        assert_equal "205", response[:status]
+        assert_equal "0", response[:headers]["content-length"]
+        assert_equal "", response[:body]
+      end
+    end
+
     def test_preserves_application_date_header
       date = "Wed, 02 Dec 2026 01:02:03 GMT"
       @options[:app] = proc { |_env| [200, { "date" => date }, ["hello"]] }
