@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- Validate HTTP/1 request syntax and chunk metadata
 - Add missing `Date` headers to Rack responses
 
 ## [0.29.0] - 2026-11-25

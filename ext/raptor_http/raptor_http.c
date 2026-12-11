@@ -126,6 +126,17 @@ static VALUE intern_field(const char *buf, size_t len) {
   return rb_enc_interned_str(buf, len, rb_utf8_encoding());
 }
 
+static int is_token_byte(unsigned char c) {
+  if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) return 1;
+  switch (c) {
+    case '!': case '#': case '$': case '%': case '&': case '\'': case '*':
+    case '+': case '-': case '.': case '^': case '_': case '`': case '|': case '~':
+      return 1;
+    default:
+      return 0;
+  }
+}
+
 static int contains_chunked(const char *value, long len) {
   static const char chunked[] = "chunked";
   static const long chunked_len = sizeof(chunked) - 1;
@@ -170,6 +181,8 @@ static void parse_header(raptor_parser *parser, const char *field, const char *v
   int content_length = field_len == 14 && memcmp(normalized, "CONTENT_LENGTH", 14) == 0;
   int content_type = field_len == 12 && memcmp(normalized, "CONTENT_TYPE", 12) == 0;
   int transfer_encoding = field_len == 17 && memcmp(normalized, "TRANSFER_ENCODING", 17) == 0;
+  int host = field_len == 4 && memcmp(normalized, "HOST", 4) == 0;
+  int cookie = field_len == 6 && memcmp(normalized, "COOKIE", 6) == 0;
   if (underscored && (content_length || transfer_encoding))
     rb_raise(eHttpParserError, "invalid framing header name");
 
@@ -184,7 +197,7 @@ static void parse_header(raptor_parser *parser, const char *field, const char *v
   VALUE existing = rb_hash_aref(parser->request, key);
   int existing_underscored = !NIL_P(parser->underscored_headers) &&
                             RTEST(rb_hash_aref(parser->underscored_headers, key));
-  // Canonical names win in either order; true duplicates still merge.
+  // Canonical names win over underscore aliases in either order.
   if (underscored) {
     if (!NIL_P(existing) && !existing_underscored) return;
     if (NIL_P(parser->underscored_headers)) parser->underscored_headers = rb_hash_new();
@@ -193,6 +206,9 @@ static void parse_header(raptor_parser *parser, const char *field, const char *v
     existing = Qnil;
     rb_hash_delete(parser->underscored_headers, key);
   }
+
+  if (!NIL_P(existing) && (host || (content_type && !underscored)))
+    rb_raise(eHttpParserError, "duplicate singleton header");
 
   while (value_len > 0 && (value[value_len - 1] == ' ' || value[value_len - 1] == '\t'))
     value_len--;
@@ -205,7 +221,7 @@ static void parse_header(raptor_parser *parser, const char *field, const char *v
   }
 
   if (!NIL_P(existing)) {
-    rb_str_cat(existing, ", ", 2);
+    rb_str_cat(existing, cookie ? "; " : ", ", 2);
     rb_str_cat(existing, value, (long)value_len);
   } else {
     rb_hash_aset(parser->request, key, rb_str_new(value, (long)value_len));
@@ -227,18 +243,7 @@ static size_t raptor_parser_execute(raptor_parser *parser, const char *buffer, s
 	switch ( cs )
 	{
 case 1:
-	switch( (*p) ) {
-		case 36: goto tr0;
-		case 95: goto tr0;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto tr0;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto tr0;
-	} else
-		goto tr0;
+	if (is_token_byte((unsigned char)*p)) goto tr0;
 	goto st0;
 st0:
 cs = 0;
@@ -250,19 +255,8 @@ st2:
 	if ( ++p == pe )
 		goto _test_eof2;
 case 2:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st27;
-		case 95: goto st27;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st27;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st27;
-	} else
-		goto st27;
+	if (*p == ' ') goto tr2;
+	if (is_token_byte((unsigned char)*p)) goto st2;
 	goto st0;
 tr2:
 	{
@@ -754,337 +748,6 @@ case 26:
 	if ( 0 <= (*p) && (*p) <= 31 )
 		goto st0;
 	goto st26;
-st27:
-	if ( ++p == pe )
-		goto _test_eof27;
-case 27:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st28;
-		case 95: goto st28;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st28;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st28;
-	} else
-		goto st28;
-	goto st0;
-st28:
-	if ( ++p == pe )
-		goto _test_eof28;
-case 28:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st29;
-		case 95: goto st29;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st29;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st29;
-	} else
-		goto st29;
-	goto st0;
-st29:
-	if ( ++p == pe )
-		goto _test_eof29;
-case 29:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st30;
-		case 95: goto st30;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st30;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st30;
-	} else
-		goto st30;
-	goto st0;
-st30:
-	if ( ++p == pe )
-		goto _test_eof30;
-case 30:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st31;
-		case 95: goto st31;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st31;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st31;
-	} else
-		goto st31;
-	goto st0;
-st31:
-	if ( ++p == pe )
-		goto _test_eof31;
-case 31:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st32;
-		case 95: goto st32;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st32;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st32;
-	} else
-		goto st32;
-	goto st0;
-st32:
-	if ( ++p == pe )
-		goto _test_eof32;
-case 32:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st33;
-		case 95: goto st33;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st33;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st33;
-	} else
-		goto st33;
-	goto st0;
-st33:
-	if ( ++p == pe )
-		goto _test_eof33;
-case 33:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st34;
-		case 95: goto st34;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st34;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st34;
-	} else
-		goto st34;
-	goto st0;
-st34:
-	if ( ++p == pe )
-		goto _test_eof34;
-case 34:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st35;
-		case 95: goto st35;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st35;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st35;
-	} else
-		goto st35;
-	goto st0;
-st35:
-	if ( ++p == pe )
-		goto _test_eof35;
-case 35:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st36;
-		case 95: goto st36;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st36;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st36;
-	} else
-		goto st36;
-	goto st0;
-st36:
-	if ( ++p == pe )
-		goto _test_eof36;
-case 36:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st37;
-		case 95: goto st37;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st37;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st37;
-	} else
-		goto st37;
-	goto st0;
-st37:
-	if ( ++p == pe )
-		goto _test_eof37;
-case 37:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st38;
-		case 95: goto st38;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st38;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st38;
-	} else
-		goto st38;
-	goto st0;
-st38:
-	if ( ++p == pe )
-		goto _test_eof38;
-case 38:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st39;
-		case 95: goto st39;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st39;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st39;
-	} else
-		goto st39;
-	goto st0;
-st39:
-	if ( ++p == pe )
-		goto _test_eof39;
-case 39:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st40;
-		case 95: goto st40;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st40;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st40;
-	} else
-		goto st40;
-	goto st0;
-st40:
-	if ( ++p == pe )
-		goto _test_eof40;
-case 40:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st41;
-		case 95: goto st41;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st41;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st41;
-	} else
-		goto st41;
-	goto st0;
-st41:
-	if ( ++p == pe )
-		goto _test_eof41;
-case 41:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st42;
-		case 95: goto st42;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st42;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st42;
-	} else
-		goto st42;
-	goto st0;
-st42:
-	if ( ++p == pe )
-		goto _test_eof42;
-case 42:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st43;
-		case 95: goto st43;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st43;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st43;
-	} else
-		goto st43;
-	goto st0;
-st43:
-	if ( ++p == pe )
-		goto _test_eof43;
-case 43:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st44;
-		case 95: goto st44;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st44;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st44;
-	} else
-		goto st44;
-	goto st0;
-st44:
-	if ( ++p == pe )
-		goto _test_eof44;
-case 44:
-	switch( (*p) ) {
-		case 32: goto tr2;
-		case 36: goto st45;
-		case 95: goto st45;
-	}
-	if ( (*p) < 48 ) {
-		if ( 45 <= (*p) && (*p) <= 46 )
-			goto st45;
-	} else if ( (*p) > 57 ) {
-		if ( 65 <= (*p) && (*p) <= 90 )
-			goto st45;
-	} else
-		goto st45;
-	goto st0;
-st45:
-	if ( ++p == pe )
-		goto _test_eof45;
-case 45:
-	if ( (*p) == 32 )
-		goto tr2;
-	goto st0;
 	}
 	_test_eof2: cs = 2; goto _test_eof;
 	_test_eof3: cs = 3; goto _test_eof;
@@ -1112,25 +775,6 @@ case 45:
 	_test_eof24: cs = 24; goto _test_eof;
 	_test_eof25: cs = 25; goto _test_eof;
 	_test_eof26: cs = 26; goto _test_eof;
-	_test_eof27: cs = 27; goto _test_eof;
-	_test_eof28: cs = 28; goto _test_eof;
-	_test_eof29: cs = 29; goto _test_eof;
-	_test_eof30: cs = 30; goto _test_eof;
-	_test_eof31: cs = 31; goto _test_eof;
-	_test_eof32: cs = 32; goto _test_eof;
-	_test_eof33: cs = 33; goto _test_eof;
-	_test_eof34: cs = 34; goto _test_eof;
-	_test_eof35: cs = 35; goto _test_eof;
-	_test_eof36: cs = 36; goto _test_eof;
-	_test_eof37: cs = 37; goto _test_eof;
-	_test_eof38: cs = 38; goto _test_eof;
-	_test_eof39: cs = 39; goto _test_eof;
-	_test_eof40: cs = 40; goto _test_eof;
-	_test_eof41: cs = 41; goto _test_eof;
-	_test_eof42: cs = 42; goto _test_eof;
-	_test_eof43: cs = 43; goto _test_eof;
-	_test_eof44: cs = 44; goto _test_eof;
-	_test_eof45: cs = 45; goto _test_eof;
 
 	_test_eof: {}
 	_out: {}
@@ -1139,6 +783,9 @@ case 45:
 done:
   parser->cs = cs;
   parser->nread = (parser->flags & FLAG_FINISHED) ? parser->body_start : (size_t)(p - buffer);
+
+  if (cs == 0)
+    rb_raise(eHttpParserError, "invalid request syntax");
 
   if (parser->nread > MAX_HEADER_LENGTH)
     rb_raise(eHttpParserError, "request header too long");
@@ -1241,13 +888,69 @@ static VALUE parser_reset(VALUE self) {
   return Qnil;
 }
 
-static const char *find_crlf(const char *buf, size_t len) {
-  if (len < 2) return NULL;
-  const char *end = buf + len - 1;
+static const char *find_crlf(const char *buf, size_t len, int *malformed) {
+  const char *end = buf + len;
   for (const char *p = buf; p < end; p++) {
-    if (*p == '\r' && *(p + 1) == '\n') return p;
+    if (*p == '\r') {
+      if (p + 1 == end) return NULL;
+      if (*(p + 1) == '\n') return p;
+      *malformed = 1;
+      return NULL;
+    }
+    if (*p == '\n') {
+      *malformed = 1;
+      return NULL;
+    }
   }
   return NULL;
+}
+
+// Validate extensions before discarding them (RFC 9112 section 7.1.1).
+static int valid_chunk_extensions(const char *p, const char *end) {
+  while (p < end) {
+    while (p < end && (*p == ' ' || *p == '\t')) p++;
+    if (p == end || *p++ != ';') return 0;
+    while (p < end && (*p == ' ' || *p == '\t')) p++;
+    const char *name = p;
+    while (p < end && is_token_byte((unsigned char)*p)) p++;
+    if (p == name) return 0;
+
+    const char *after_name = p;
+    while (p < end && (*p == ' ' || *p == '\t')) p++;
+    if (p == end || *p != '=') {
+      p = after_name;
+      continue;
+    }
+    p++;
+    while (p < end && (*p == ' ' || *p == '\t')) p++;
+    if (p == end) return 0;
+    if (*p == '"') {
+      p++;
+      while (p < end && *p != '"') {
+        if (*p == '\\' && ++p == end) return 0;
+        unsigned char c = (unsigned char)*p++;
+        if ((c < 0x20 && c != '\t') || c == 0x7f) return 0;
+      }
+      if (p == end) return 0;
+      p++;
+    } else {
+      const char *value = p;
+      while (p < end && is_token_byte((unsigned char)*p)) p++;
+      if (p == value) return 0;
+    }
+  }
+  return 1;
+}
+
+static int valid_trailer_line(const char *p, const char *end) {
+  const char *name = p;
+  while (p < end && is_token_byte((unsigned char)*p)) p++;
+  if (p == name || p == end || *p++ != ':') return 0;
+  while (p < end) {
+    unsigned char c = (unsigned char)*p++;
+    if ((c < 0x20 && c != '\t') || c == 0x7f) return 0;
+  }
+  return 1;
 }
 
 // Decodes a chunked body into [decoded, state], appending the number of bytes
@@ -1268,30 +971,29 @@ static VALUE parser_decode_chunked(int argc, VALUE *argv, VALUE self) {
   VALUE decoded = rb_str_buf_new((long)len);
 
   while (offset < len) {
-    const char *crlf = find_crlf(buf + offset, len - offset);
+    int malformed = 0;
+    const char *crlf = find_crlf(buf + offset, len - offset, &malformed);
     size_t line_bytes = crlf ? (size_t)(crlf - (buf + offset)) + 2 : len - offset;
-    if (line_bytes > MAX_CHUNK_OVERHEAD)
+    if (malformed || line_bytes > MAX_CHUNK_OVERHEAD)
       return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
     if (!crlf) return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
 
     size_t line_len = (size_t)(crlf - (buf + offset));
-    size_t size_len = line_len;
-    for (size_t i = 0; i < line_len; i++) {
-      if (buf[offset + i] == ';') { size_len = i; break; }
-    }
-    if (size_len == 0) return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-
+    size_t size_len = 0;
     uint64_t chunk_size = 0;
-    for (size_t i = 0; i < size_len; i++) {
-      char c = buf[offset + i];
+    while (size_len < line_len) {
+      char c = buf[offset + size_len];
       uint64_t digit;
       if (c >= '0' && c <= '9') digit = (uint64_t)(c - '0');
       else if (c >= 'a' && c <= 'f') digit = (uint64_t)(c - 'a' + 10);
       else if (c >= 'A' && c <= 'F') digit = (uint64_t)(c - 'A' + 10);
-      else return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
+      else break;
       if (chunk_size > (UINT64_MAX >> 4)) return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
       chunk_size = (chunk_size << 4) | digit;
+      size_len++;
     }
+    if (size_len == 0 || !valid_chunk_extensions(buf + offset + size_len, crlf))
+      return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
     if (chunk_size > (uint64_t)(SIZE_MAX / 2)) return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
 
     size_t crlf_offset = offset + line_len;
@@ -1300,12 +1002,14 @@ static VALUE parser_decode_chunked(int argc, VALUE *argv, VALUE self) {
       size_t trailer_offset = crlf_offset + 2;
       while (1) {
         if (trailer_offset >= len) return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
-        const char *tcrlf = find_crlf(buf + trailer_offset, len - trailer_offset);
+        const char *tcrlf = find_crlf(buf + trailer_offset, len - trailer_offset, &malformed);
         size_t terminal_bytes = tcrlf ? (size_t)(tcrlf - (buf + offset)) + 2 : len - offset;
-        if (terminal_bytes > MAX_CHUNK_OVERHEAD)
+        if (malformed || terminal_bytes > MAX_CHUNK_OVERHEAD)
           return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
         if (!tcrlf) return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
         if (tcrlf == buf + trailer_offset) return rb_ary_new_from_args(3, decoded, ID2SYM(id_complete), SIZET2NUM(trailer_offset + 2));
+        if (!valid_trailer_line(buf + trailer_offset, tcrlf))
+          return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
         trailer_offset = (size_t)(tcrlf - buf) + 2;
       }
     }

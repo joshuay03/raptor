@@ -8,6 +8,86 @@ module Raptor
   class TestHttpParser < TestCase
     parallelize_me!
 
+    def test_rejects_malformed_request_syntax_without_waiting_for_more_input
+      [
+        "G@T / HTTP/1.1\r\n",
+        "GET / HXT",
+        "GET / HTTP/1.1\n",
+        "GET / HTTP/1.1\r\n: empty\r\n",
+        "GET / HTTP/1.1\r\nBad\\Name: value\r\n",
+        "GET / HTTP/1.1\r\nBad Name: value\r\n",
+        "GET / HTTP/1.1\r\nBad\x80Name: value\r\n",
+        "GET / HTTP/1.1\r\nX: bad\x00value\r\n"
+      ].each do |request|
+        assert_raises(HttpParserError) { HttpParser.new.execute({}, request, 0) }
+      end
+    end
+
+    def test_methods_accept_tokens_without_changing_case_or_limiting_to_32_bytes
+      ["get", "Extension!#$%&'*+-.^_`|~09", "x" * 64].each do |method|
+        parser = HttpParser.new
+        env = {}
+        parser.execute(env, "#{method} / HTTP/1.1\r\nHost: example.com\r\n\r\n", 0)
+
+        assert parser.finished?
+        assert_equal method, env["REQUEST_METHOD"]
+      end
+    end
+
+    def test_header_names_accept_all_token_punctuation
+      env = {}
+      HttpParser.new.execute(env, "GET / HTTP/1.1\r\n!#$%&'*+-.^_`|~: value\r\n\r\n", 0)
+
+      assert_equal "value", env["HTTP_!#$%&'*+_.^_`|~"]
+    end
+
+    def test_valid_request_prefixes_remain_incomplete
+      request = "get /path?query HTTP/1.1\r\nHost: example.com\r\nX-Note: value\r\n\r\n"
+      (1...request.bytesize).each do |split|
+        parser = HttpParser.new
+        assert_equal split, parser.execute({}, request.byteslice(0, split), 0)
+        refute parser.finished?
+      end
+
+      parser = HttpParser.new
+      assert_equal request.bytesize, parser.execute({}, request + "body", 0)
+      assert parser.finished?
+    end
+
+    def test_repeated_cookie_fields_use_semicolons_and_other_lists_use_commas
+      env = {}
+      request = "GET / HTTP/1.1\r\nCookie: a=1\r\ncOoKiE: b=2\r\nAccept: text/plain\r\nAccept: text/html\r\n\r\n"
+      HttpParser.new.execute(env, request, 0)
+
+      assert_equal "a=1; b=2", env["HTTP_COOKIE"]
+      assert_equal "text/plain, text/html", env["HTTP_ACCEPT"]
+    end
+
+    def test_rejects_repeated_host_and_content_type_fields
+      ["HTTP/1.0", "HTTP/1.1"].each do |protocol|
+        [
+          "Host: example.com\r\nhost: example.com",
+          "Host: example.com\r\nHost: other.example",
+          "Content-Type: text/plain\r\ncontent-type: text/plain",
+          "Content-Type: text/plain\r\nContent-Type: text/html"
+        ].each do |headers|
+          assert_raises(HttpParserError) do
+            HttpParser.new.execute({}, "POST / #{protocol}\r\n#{headers}\r\n\r\n", 0)
+          end
+        end
+      end
+    end
+
+    def test_content_type_underscore_alias_does_not_count_as_a_canonical_duplicate
+      fields = ["Content_Type: legacy", "Content-Type: text/plain"]
+      [fields, fields.reverse].each do |headers|
+        env = {}
+        HttpParser.new.execute(env, "POST / HTTP/1.1\r\n#{headers.join("\r\n")}\r\n\r\n", 0)
+
+        assert_equal "text/plain", env["CONTENT_TYPE"]
+      end
+    end
+
     def test_header_normalization_preserves_raw_names_and_prefers_hyphens
       fields = ["X_Auth_Token: untrusted", "x-auth-token: trusted", "X-Auth-Token: second"]
       [fields, fields.reverse].each do |headers|
@@ -96,6 +176,48 @@ module Raptor
 
       assert_equal "hello", decoded
       assert_equal :complete, state
+    end
+
+    def test_decode_chunked_accepts_extension_whitespace_quoted_strings_and_escapes
+      body = "1 \t; name \t= \t\"a;\\\"b\\\\c\x80\";flag \t;empty=\"\"\r\nX\r\n00;end=token\r\nX-Trailer: \tvalue\x80\r\n\r\n"
+      (0...body.bytesize).each do |split|
+        assert_equal :incomplete, HttpParser.decode_chunked(body.byteslice(0, split))[1]
+      end
+
+      decoded, state, consumed = HttpParser.decode_chunked(body + "GET / HTTP/1.0\r\n\r\n")
+
+      assert_equal "X", decoded
+      assert_equal :complete, state
+      assert_equal body.bytesize, consumed
+    end
+
+    def test_decode_chunked_rejects_malformed_extensions
+      [
+        ";", ";bad name=x", ";name=", ";name=@", ";name=\"unterminated",
+        ";name=\"bad\\\"", ";name=\"ok\"junk", ";name=\"bad\x7F\"",
+        ";name=\"bad\\\x00\"", ";name=bad\nvalue", ";name=bad\rvalue",
+        ";name=bad\x00value", ";name=bad\x01value", " ", ";name=value "
+      ].each do |extension|
+        ["1#{extension}\r\nX\r\n0\r\n\r\n", "0#{extension}\r\n\r\n"].each do |body|
+          assert_equal :malformed, HttpParser.decode_chunked(body)[1]
+        end
+      end
+    end
+
+    def test_decode_chunked_rejects_malformed_trailer_field_lines
+      [
+        "missing-colon", ": empty-name", "Bad Name: value", "Bad\x80Name: value",
+        " folded: value", "X: bad\x00value", "X: bad\x01value", "X: bad\x7Fvalue",
+        "X: bad\nvalue", "X: bad\rvalue"
+      ].each do |trailer|
+        assert_equal :malformed, HttpParser.decode_chunked("0\r\n#{trailer}\r\n\r\n")[1]
+      end
+    end
+
+    def test_decode_chunked_rejects_bare_line_endings_without_waiting_for_crlf
+      ["1\n", "1\rX", "0\r\nX: value\n\n", "0\r\nX: value\rX"].each do |body|
+        assert_equal :malformed, HttpParser.decode_chunked(body)[1]
+      end
     end
 
     def test_decode_chunked_consumes_trailer_section
