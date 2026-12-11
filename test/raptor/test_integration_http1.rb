@@ -718,6 +718,78 @@ module Raptor
       end
     end
 
+    def test_connect_response_has_no_http_body_framing
+      @options[:app] = proc do |env|
+        next [200, {}, []] unless env[Rack::REQUEST_METHOD] == "CONNECT"
+
+        body = case env[Rack::HTTP_HOST]
+        when "array"
+          ["tunnel", " bytes"]
+        when "enumerable"
+          ["tunnel", " bytes"].each
+        when "detached"
+          DetachedBody.new.on_open do |stream|
+            stream.try_write("tunnel bytes")
+            stream.close
+          end
+        end
+        [200, { "content-length" => "999", "transfer-encoding" => "chunked" }, body]
+      end
+
+      with_server do |uri|
+        ["array", "enumerable", "detached"].each do |kind|
+          response = Timeout.timeout(5) do
+            raw_request(uri, "CONNECT example.com:443 HTTP/1.1\r\nHost: #{kind}\r\n\r\n")
+          end
+          head, body = response.split("\r\n\r\n", 2)
+
+          assert_match(%r{\AHTTP/1.1 200 }, head)
+          refute_match(/content-length|transfer-encoding/i, head)
+          assert_equal "tunnel bytes", body
+        end
+      end
+    end
+
+    def test_connect_partial_hijack_preserves_raw_socket_access
+      @options[:app] = proc do |env|
+        next [200, {}, []] unless env[Rack::REQUEST_METHOD] == "CONNECT"
+
+        hijack = proc do |socket|
+          socket.write(socket.read(4).upcase)
+          socket.close
+        end
+        [200, { "content-length" => "999", Rack::RACK_HIJACK => hijack }, []]
+      end
+
+      with_server do |uri|
+        socket = TCPSocket.new(uri.host, uri.port)
+        socket.write("CONNECT example.com:443 HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        head = Timeout.timeout(5) { socket.gets("\r\n\r\n") }
+        assert_match(%r{\AHTTP/1.1 200 }, head)
+        refute_match(/content-length|transfer-encoding/i, head)
+
+        socket.write("ping")
+        assert_equal "PING", Timeout.timeout(5) { socket.read }
+      ensure
+        socket&.close
+      end
+    end
+
+    def test_rejected_connect_closes_without_dispatching_pipeline
+      @options[:app] = proc { |_env| [403, {}, ["refused"]] }
+
+      with_server do |uri|
+        response = Timeout.timeout(5) do
+          raw_request(uri, "CONNECT example.com:443 HTTP/1.1\r\nHost: localhost\r\n\r\n" \
+            "GET /after HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        end
+
+        assert_equal 1, response.scan(%r{HTTP/1.1 403 }).size
+        assert_match(/\r\nconnection: close\r\n/i, response)
+        assert_equal "refused", response.split("\r\n\r\n", 2).last
+      end
+    end
+
     def test_connection_keepalive_header_on_http11
       with_server do |uri|
         response = Net::HTTP.get_response(uri)

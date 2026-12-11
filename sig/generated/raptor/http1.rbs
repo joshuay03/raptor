@@ -430,19 +430,20 @@ module Raptor
     # @rbs (TCPSocket socket, Hash[String, String | Array[String]] hints) -> void
     def send_early_hints: (TCPSocket socket, Hash[String, String | Array[String]] hints) -> void
 
-    # Starts a detached response, chunked on HTTP/1.1 and ended by closing
-    # the connection on HTTP/1.0.
+    # Starts a detached response, using chunked framing except for HTTP/1.0
+    # responses and successful CONNECT tunnels.
     #
     # @param socket [TCPSocket] the client socket to write to
     # @param status [Integer] HTTP status code
     # @param headers [Hash] response headers from the Rack application
+    # @param http_version [String] "HTTP/1.1" or "HTTP/1.0"
     # @param chunked [Boolean] whether to use chunked transfer encoding
     # @param keep_alive [Boolean] whether to send a keep-alive connection header
     # @yield before writing response output
     # @return [void]
     #
-    # @rbs (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, chunked: bool, keep_alive: bool) ?{ () -> void } -> void
-    def write_detached_response: (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, chunked: bool, keep_alive: bool) ?{ () -> void } -> void
+    # @rbs (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, http_version: String, chunked: bool, keep_alive: bool) ?{ () -> void } -> void
+    def write_detached_response: (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, http_version: String, chunked: bool, keep_alive: bool) ?{ () -> void } -> void
 
     # Writes a complete HTTP response to the socket.
     #
@@ -530,11 +531,12 @@ module Raptor
     # @param headers [Hash] normalized response headers
     # @param body [Object] the response body
     # @param http_version [String] "HTTP/1.1" or "HTTP/1.0"
+    # @param tunnel [Boolean] whether body bytes belong to a CONNECT tunnel
     # @return [void]
     # @raise [TypeError] if the body responds to none of `each`, `to_ary`, or `to_path`
     #
-    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version) -> void
-    def write_full_response: (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version) -> void
+    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version, ?tunnel: bool) -> void
+    def write_full_response: (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version, ?tunnel: bool) -> void
 
     # Returns the byte length of the body when it can be determined
     # upfront (array or file), otherwise nil.

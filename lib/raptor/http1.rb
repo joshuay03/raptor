@@ -771,9 +771,11 @@ module Raptor
           no_body = rack_env[Rack::REQUEST_METHOD] == "HEAD" || Http.no_entity_body_status?(status)
           detached = body.is_a?(DetachedBody) && !no_body
           if detached
-            chunked = rack_env[Rack::SERVER_PROTOCOL] == HTTP_11
+            http_version = rack_env[Rack::SERVER_PROTOCOL] == HTTP_11 ? HTTP_11 : HTTP_10
+            tunnel = rack_env[Rack::REQUEST_METHOD] == "CONNECT" && status.between?(200, 299)
+            chunked = http_version == HTTP_11 && !tunnel
             keep_alive = chunked && keep_alive?(rack_env, request_count)
-            write_detached_response(socket, status, headers, chunked: chunked, keep_alive: keep_alive) do
+            write_detached_response(socket, status, headers, http_version: http_version, chunked: chunked, keep_alive: keep_alive) do
               response_started = true
             end
             finished = proc do |reason|
@@ -1000,6 +1002,7 @@ module Raptor
     # @rbs (Hash[String, untyped] env, Integer request_count) -> bool
     def keep_alive?(env, request_count)
       return false if request_count >= @max_keepalive_requests
+      return false if env[Rack::REQUEST_METHOD] == "CONNECT"
 
       connection_tokens = env[HTTP_CONNECTION].to_s.downcase.split(",").map(&:strip)
       return false if connection_tokens.include?(CONNECTION_CLOSE)
@@ -1034,27 +1037,29 @@ module Raptor
       socket_write(socket, response)
     end
 
-    # Starts a detached response, chunked on HTTP/1.1 and ended by closing
-    # the connection on HTTP/1.0.
+    # Starts a detached response, using chunked framing except for HTTP/1.0
+    # responses and successful CONNECT tunnels.
     #
     # @param socket [TCPSocket] the client socket to write to
     # @param status [Integer] HTTP status code
     # @param headers [Hash] response headers from the Rack application
+    # @param http_version [String] "HTTP/1.1" or "HTTP/1.0"
     # @param chunked [Boolean] whether to use chunked transfer encoding
     # @param keep_alive [Boolean] whether to send a keep-alive connection header
     # @yield before writing response output
     # @return [void]
     #
-    # @rbs (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, chunked: bool, keep_alive: bool) ?{ () -> void } -> void
-    def write_detached_response(socket, status, headers, chunked:, keep_alive:)
+    # @rbs (TCPSocket socket, Integer status, Hash[String, String | Array[String]] headers, http_version: String, chunked: bool, keep_alive: bool) ?{ () -> void } -> void
+    def write_detached_response(socket, status, headers, http_version:, chunked:, keep_alive:)
       validate_status(status)
       headers = normalize_headers(headers)
       validate_headers(headers, status, false)
       headers.delete(Rack::CONTENT_LENGTH)
+      headers.delete(Rack::TRANSFER_ENCODING)
       headers[Rack::TRANSFER_ENCODING] = TRANSFER_ENCODING_CHUNKED if chunked
       headers["connection"] = keep_alive ? CONNECTION_KEEPALIVE : CONNECTION_CLOSE
 
-      response = build_status_line(chunked ? HTTP_11 : HTTP_10, status)
+      response = build_status_line(http_version, status)
       HttpParser.format_headers(response, headers)
       response << "\r\n"
       yield if block_given?
@@ -1077,6 +1082,8 @@ module Raptor
       validate_status(status)
       response_hijack = headers.is_a?(Hash) ? headers[Rack::RACK_HIJACK] : nil
       headers = normalize_headers(headers)
+      tunnel = env[Rack::REQUEST_METHOD] == "CONNECT" && status.between?(200, 299)
+      headers.delete(Rack::CONTENT_LENGTH) if tunnel
       no_entity_body = Http.no_entity_body_status?(status)
       validate_headers(headers, status, no_entity_body)
       headers.delete(Rack::TRANSFER_ENCODING)
@@ -1101,7 +1108,7 @@ module Raptor
         end
         write_no_body_response(socket, response, headers)
       else
-        write_full_response(socket, response, headers, body, http_version)
+        write_full_response(socket, response, headers, body, http_version, tunnel: tunnel)
       end
     ensure
       body.close if body.respond_to?(:close)
@@ -1231,11 +1238,12 @@ module Raptor
     # @param headers [Hash] normalized response headers
     # @param body [Object] the response body
     # @param http_version [String] "HTTP/1.1" or "HTTP/1.0"
+    # @param tunnel [Boolean] whether body bytes belong to a CONNECT tunnel
     # @return [void]
     # @raise [TypeError] if the body responds to none of `each`, `to_ary`, or `to_path`
     #
-    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version) -> void
-    def write_full_response(socket, response, headers, body, http_version)
+    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version, ?tunnel: bool) -> void
+    def write_full_response(socket, response, headers, body, http_version, tunnel: false)
       if body.respond_to?(:call) && !body.respond_to?(:each)
         HttpParser.format_headers(response, headers)
         response << "\r\n"
@@ -1245,13 +1253,13 @@ module Raptor
         return
       end
 
-      content_length = headers[Rack::CONTENT_LENGTH]&.to_i
+      content_length = headers[Rack::CONTENT_LENGTH]&.to_i unless tunnel
       use_chunked = false
 
-      calculated_length = calculate_content_length(body)
+      calculated_length = calculate_content_length(body) unless tunnel
       if calculated_length
         content_length = calculated_length
-      elsif !content_length && http_version == HTTP_11 && !headers.key?(Rack::TRANSFER_ENCODING)
+      elsif !tunnel && !content_length && http_version == HTTP_11 && !headers.key?(Rack::TRANSFER_ENCODING)
         use_chunked = true
       end
 
