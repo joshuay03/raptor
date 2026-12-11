@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-11
+
 - Correct HTTP/1 CONNECT response framing and connection handling
 - Validate HTTP/1 request targets, authorities and versions
 - Correct HTTP/1 response framing

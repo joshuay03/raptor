@@ -1168,7 +1168,7 @@ Puma doesn't have a built-in setting for this.</big>
 ## The numbers over HTTP/1.1 without keep-alive
 
 Scaling uses 3–16 threads per worker. Fixed uses 3. Falcon uses unbounded fibers.
-These results compare Raptor 0.29.0, Puma 8.0.2 and Falcon 0.57.0 on Ruby 4.1-dev with YJIT.
+These results compare Raptor 0.29.1, Puma 8.0.2 and Falcon 0.57.0 on Ruby 4.1-dev with YJIT.
 
 **I/O-bound requests**
 

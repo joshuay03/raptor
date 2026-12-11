@@ -239,7 +239,7 @@ Raptor's Linux reforking promotes a warmed worker into a dedicated fork source. 
 
 ## What the current benchmarks show
 
-The README is the source of truth for versions, full tables and reproduction instructions. The current run compares Raptor 0.29.0, Puma 8.0.2 and Falcon 0.57.0 on Ruby 4.1 development revision `7a07e456e4` with YJIT on Linux. It uses ten workers, 120 HTTP/1.1 client connections, or 40 HTTP/2 connections with three streams each.
+The README is the source of truth for versions, full tables and reproduction instructions. The current run compares Raptor 0.29.1, Puma 8.0.2 and Falcon 0.57.0 on Ruby 4.1 development revision `7a07e456e4` with YJIT on Linux. It uses ten workers, 120 HTTP/1.1 client connections, or 40 HTTP/2 connections with three streams each.
 
 Each case has three fresh-process samples, interleaved in seeded shuffled rounds. Each sample has a three-second warmup and a fifteen-second measurement. Throughput, p95 and resource figures are independent medians. The reported spread is half the observed range divided by the median, not a confidence interval.
 
