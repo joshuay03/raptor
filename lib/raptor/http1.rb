@@ -1112,6 +1112,9 @@ module Raptor
 
         normalized[normalized_key] = value
       end
+
+      normalized["date"] ||= Time.now.httpdate
+
       normalized
     end
 

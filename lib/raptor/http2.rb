@@ -1224,6 +1224,7 @@ module Raptor
     def write_detached_response(socket, writer, flow_control, stream_id, status, headers, body, finished)
       flow_control.check(stream_id)
       parser = Http2Parser.new
+      headers = { "date" => Time.now.httpdate }.merge(headers)
       encoded = parser.encode_response_headers(status, headers)
       writer.write_frames(socket, [parser.build_frame(:headers, FLAG_END_HEADERS, stream_id, encoded)])
       yield
@@ -1250,6 +1251,7 @@ module Raptor
     def write_response(socket, writer, flow_control, stream_id, status, headers, body, trailers:, request_method:)
       parser = Http2Parser.new
 
+      headers = { "date" => Time.now.httpdate }.merge(headers)
       encoded_headers = parser.encode_response_headers(status, headers)
       flow_control.check(stream_id)
       no_body = request_method == "HEAD" || Http.no_entity_body_status?(status)

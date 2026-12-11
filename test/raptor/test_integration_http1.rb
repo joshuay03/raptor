@@ -13,6 +13,18 @@ module Raptor
         assert_equal 200, response.code.to_i
         assert_equal "Hello, World!", response.body
         assert_equal "text/plain", response["content-type"]
+        assert_in_delta Time.now.to_i, Time.httpdate(response["date"]).to_i, 5
+      end
+    end
+
+    def test_preserves_application_date_header
+      date = "Wed, 02 Dec 2026 01:02:03 GMT"
+      @options[:app] = proc { |_env| [200, { "date" => date }, ["hello"]] }
+
+      with_server do |uri|
+        response = Net::HTTP.get_response(uri)
+
+        assert_equal date, response["date"]
       end
     end
 

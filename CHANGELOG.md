@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Add missing `Date` headers to Rack responses
+
 ## [0.29.0] - 2026-11-25
 
 - Share `worker_drain_timeout` across request draining phases

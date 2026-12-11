@@ -380,7 +380,9 @@ module Raptor
       frames = perform_stream_request(app)
 
       assert_equal [HEADERS_FRAME_TYPE, DATA_FRAME_TYPE, HEADERS_FRAME_TYPE], frames.map { |frame| frame.getbyte(3) }
-      assert_equal [[":status", "200"], ["content-type", "application/grpc"]], decode_header_blocks(frames).first
+      headers = decode_header_blocks(frames).first.to_h
+      assert_kind_of Time, Time.httpdate(headers.delete("date"))
+      assert_equal({ ":status" => "200", "content-type" => "application/grpc" }, headers)
       assert_equal [["grpc-status", "0"]], decode_header_blocks(frames).last
       assert_operator frames.last.getbyte(4), :anybits?, Http2::FLAG_END_STREAM
     end

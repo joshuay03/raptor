@@ -29,6 +29,18 @@ module Raptor
         assert_equal 1, responses.size
         assert_equal "200", responses[0][:status]
         assert_equal "Hello, World!", responses[0][:body]
+        assert_in_delta Time.now.to_i, Time.httpdate(responses[0][:headers]["date"]).to_i, 5
+      end
+    end
+
+    def test_preserves_application_date_header
+      date = "Wed, 02 Dec 2026 01:02:03 GMT"
+      @options[:app] = proc { |_env| [200, { "date" => date }, ["hello"]] }
+
+      with_http2_server do |port|
+        response = http2_get(port, "/").first
+
+        assert_equal date, response[:headers]["date"]
       end
     end
 
