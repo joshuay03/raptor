@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.3] - 2026-12-12
+
 - Batch small HTTP/2 array responses
 - Avoid redundant readiness checks for HTTP/1 keep-alive reads
 
