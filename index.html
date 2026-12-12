@@ -85,7 +85,7 @@ is invoked on a thread pool, so any thread-safe Rack app (including Rails) works
 </code></pre>
 <pre class="code ruby"><code class="ruby">&gt; bundle exec raptor -w 10 -t 3 hello_world.ru
 [Raptor 39704|Main|Main] Cluster initializing:
-[Raptor 39704|Main|Main] ├─ Version: 0.29.2
+[Raptor 39704|Main|Main] ├─ Version: 0.29.3
 [Raptor 39704|Main|Main] ├─ Ruby Version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +YJIT +PRISM [arm64-darwin25]
 [Raptor 39704|Main|Main] ├─ Environment: development
 [Raptor 39704|Main|Main] ├─ Master PID: 39704
@@ -305,7 +305,7 @@ Enable it in your configuration file.</p>
 <p>Use <code>socket_path</code> instead of <code>host</code> and <code>port</code> for Unix datagrams. Delivery is best effort, based on sampled worker
 statistics. The exporter handles worker forks and restart cleanup automatically.</p>
 <h2 id="_Micro__Benchmarks">(Micro) Benchmarks</h2>
-<p>Raptor 0.29.2 vs Puma 8.2.0 vs Falcon 0.57.0. Each case has 3 fresh-process samples, interleaved in seeded shuffled
+<p>Raptor 0.29.3 vs Puma 8.2.0 vs Falcon 0.57.0. Each case has 3 fresh-process samples, interleaved in seeded shuffled
 rounds. Each sample warms up for 3s and measures for 15s. Metrics are independent medians. ± is (max − min) / 2 /
 median, not a confidence interval. Failure counts below each table sum all samples, so a failed run cannot disappear in
 a median. Throughput counts successful ordinary requests only.</p>
@@ -344,67 +344,67 @@ accounting for shared pages instead of counting them fully in every worker.</p>
 <td>Raptor</td>
 <td>Fixed (3)</td>
 <td>-</td>
-<td>3.46k ±0.9%</td>
+<td>3.33k ±1.5%</td>
 <td>-</td>
-<td>43.15</td>
+<td>51.61</td>
 <td>-</td>
-<td>2.413</td>
-<td>334.9</td>
+<td>2.410</td>
+<td>335.5</td>
 </tr>
 <tr>
 <td>Raptor</td>
 <td>Scaling (3–16)</td>
 <td>-</td>
-<td>8.20k ±0.6%</td>
+<td>8.20k ±0.8%</td>
 <td>-</td>
-<td>22.16</td>
+<td>22.06</td>
 <td>-</td>
-<td>0.478</td>
-<td>320.2</td>
+<td>0.482</td>
+<td>318.0</td>
 </tr>
 <tr>
 <td>Puma</td>
 <td>Fixed (3)</td>
 <td>Fixed (3)</td>
-<td>1.54k ±0.9%</td>
-<td>55.4% lower</td>
-<td>120.69</td>
-<td>179.7% higher</td>
-<td>0.924</td>
-<td>263.9</td>
+<td>1.53k ±1.2%</td>
+<td>54.2% lower</td>
+<td>119.15</td>
+<td>130.9% higher</td>
+<td>0.923</td>
+<td>268.2</td>
 </tr>
 <tr>
 <td>Puma</td>
 <td>Scaling (3–16)</td>
 <td>Scaling (3–16)</td>
-<td>8.04k ±0.7%</td>
-<td>2.0% lower</td>
-<td>22.45</td>
-<td>1.3% higher</td>
-<td>0.458</td>
-<td>316.4</td>
+<td>7.74k ±2.4%</td>
+<td>5.6% lower</td>
+<td>23.52</td>
+<td>6.6% higher</td>
+<td>0.461</td>
+<td>317.0</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Fixed (3)</td>
-<td>10.89k ±1.0%</td>
-<td>215.0% higher</td>
-<td>15.73</td>
-<td>63.5% lower</td>
-<td>0.440</td>
-<td>443.1</td>
+<td>10.92k ±0.6%</td>
+<td>227.5% higher</td>
+<td>15.70</td>
+<td>69.6% lower</td>
+<td>0.441</td>
+<td>436.5</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Scaling (3–16)</td>
-<td>10.89k ±1.0%</td>
-<td>32.8% higher</td>
-<td>15.73</td>
-<td>29.0% lower</td>
-<td>0.440</td>
-<td>443.1</td>
+<td>10.92k ±0.6%</td>
+<td>33.2% higher</td>
+<td>15.70</td>
+<td>28.8% lower</td>
+<td>0.441</td>
+<td>436.5</td>
 </tr>
 </tbody>
 </table>
@@ -428,100 +428,100 @@ accounting for shared pages instead of counting them fully in every worker.</p>
 <td>Raptor</td>
 <td>Fixed (3)</td>
 <td>-</td>
-<td>3.05k ±6.1%</td>
+<td>3.07k ±7.8%</td>
 <td>-</td>
-<td>49.17</td>
+<td>55.35</td>
 <td>-</td>
 <td>2.369</td>
-<td>346.7</td>
+<td>344.2</td>
 </tr>
 <tr>
 <td>Raptor</td>
 <td>Scaling (3–16)</td>
 <td>-</td>
-<td>7.39k ±1.6%</td>
+<td>7.47k ±2.5%</td>
 <td>-</td>
-<td>24.52</td>
+<td>24.33</td>
 <td>-</td>
-<td>0.488</td>
-<td>335.8</td>
+<td>0.484</td>
+<td>341.9</td>
 </tr>
 <tr>
 <td>Raptor</td>
 <td>Fixed (16)</td>
 <td>-</td>
-<td>7.55k ±1.2%</td>
+<td>7.57k ±1.6%</td>
 <td>-</td>
-<td>24.05</td>
+<td>24.01</td>
 <td>-</td>
-<td>0.467</td>
-<td>342.8</td>
+<td>0.475</td>
+<td>338.3</td>
 </tr>
 <tr>
 <td>Puma</td>
 <td>Fixed (3)</td>
 <td>Fixed (3)</td>
-<td>1.49k ±1.0%</td>
-<td>51.4% lower</td>
-<td>103.60</td>
-<td>110.7% higher</td>
-<td>0.965</td>
-<td>276.9</td>
+<td>1.48k ±3.3%</td>
+<td>51.9% lower</td>
+<td>106.75</td>
+<td>92.9% higher</td>
+<td>0.942</td>
+<td>276.7</td>
 </tr>
 <tr>
 <td>Puma</td>
 <td>Scaling (3–16)</td>
 <td>Scaling (3–16)</td>
-<td>7.57k ±0.9%</td>
-<td>2.4% higher</td>
-<td>23.88</td>
-<td>2.6% lower</td>
-<td>0.426</td>
-<td>302.5</td>
-</tr>
-<tr>
-<td>Puma</td>
-<td>Fixed (16)</td>
-<td>Fixed (16)</td>
-<td>7.55k ±1.3%</td>
+<td>7.47k ±1.3%</td>
 <td>0.1% lower</td>
-<td>24.11</td>
-<td>0.3% higher</td>
-<td>0.427</td>
-<td>306.2</td>
+<td>24.37</td>
+<td>0.2% higher</td>
+<td>0.430</td>
+<td>304.0</td>
+</tr>
+<tr>
+<td>Puma</td>
+<td>Fixed (16)</td>
+<td>Fixed (16)</td>
+<td>7.62k ±0.9%</td>
+<td>0.6% higher</td>
+<td>23.80</td>
+<td>0.9% lower</td>
+<td>0.426</td>
+<td>308.2</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Fixed (3)</td>
-<td>7.46k ±1.1%</td>
-<td>144.2% higher</td>
-<td>24.25</td>
-<td>50.7% lower</td>
-<td>0.380</td>
-<td>333.7</td>
+<td>7.42k ±1.5%</td>
+<td>141.5% higher</td>
+<td>24.19</td>
+<td>56.3% lower</td>
+<td>0.382</td>
+<td>335.1</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Scaling (3–16)</td>
-<td>7.46k ±1.1%</td>
-<td>0.9% higher</td>
-<td>24.25</td>
-<td>1.1% lower</td>
-<td>0.380</td>
-<td>333.7</td>
+<td>7.42k ±1.5%</td>
+<td>0.7% lower</td>
+<td>24.19</td>
+<td>0.6% lower</td>
+<td>0.382</td>
+<td>335.1</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Fixed (16)</td>
-<td>7.46k ±1.1%</td>
-<td>1.3% lower</td>
-<td>24.25</td>
-<td>0.9% higher</td>
-<td>0.380</td>
-<td>333.7</td>
+<td>7.42k ±1.5%</td>
+<td>1.9% lower</td>
+<td>24.19</td>
+<td>0.7% higher</td>
+<td>0.382</td>
+<td>335.1</td>
 </tr>
 </tbody>
 </table>
@@ -545,45 +545,45 @@ accounting for shared pages instead of counting them fully in every worker.</p>
 <td>Raptor</td>
 <td>Fixed (3)</td>
 <td>-</td>
-<td>1.60k ±7.0%</td>
+<td>1.61k ±0.9%</td>
 <td>-</td>
-<td>136.52</td>
+<td>127.82</td>
 <td>-</td>
-<td>0.905</td>
-<td>445.3</td>
+<td>0.873</td>
+<td>405.2</td>
 </tr>
 <tr>
 <td>Raptor</td>
 <td>Scaling (3–16)</td>
 <td>-</td>
-<td>7.40k ±9.0%</td>
+<td>7.64k ±12.0%</td>
 <td>-</td>
-<td>26.93</td>
+<td>28.44</td>
 <td>-</td>
-<td>0.561</td>
-<td>892.8</td>
+<td>0.581</td>
+<td>896.7</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Fixed (3)</td>
-<td>7.65k ±6.0%</td>
-<td>377.7% higher</td>
-<td>25.66</td>
-<td>81.2% lower</td>
-<td>0.434</td>
-<td>548.2</td>
+<td>7.44k ±4.5%</td>
+<td>362.4% higher</td>
+<td>26.00</td>
+<td>79.7% lower</td>
+<td>0.437</td>
+<td>540.6</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Scaling (3–16)</td>
-<td>7.65k ±6.0%</td>
-<td>3.3% higher</td>
-<td>25.66</td>
-<td>4.7% lower</td>
-<td>0.434</td>
-<td>548.2</td>
+<td>7.44k ±4.5%</td>
+<td>2.6% lower</td>
+<td>26.00</td>
+<td>8.6% lower</td>
+<td>0.437</td>
+<td>540.6</td>
 </tr>
 </tbody>
 </table>
@@ -607,67 +607,67 @@ accounting for shared pages instead of counting them fully in every worker.</p>
 <td>Raptor</td>
 <td>Fixed (3)</td>
 <td>-</td>
-<td>3.43k ±0.4%</td>
+<td>3.36k ±0.8%</td>
 <td>-</td>
-<td>69.11</td>
+<td>66.98</td>
 <td>-</td>
-<td>2.503</td>
-<td>490.4</td>
+<td>2.541</td>
+<td>489.6</td>
 </tr>
 <tr>
 <td>Raptor</td>
 <td>Scaling (3–16)</td>
 <td>-</td>
-<td>3.58k ±1.6%</td>
+<td>3.44k ±1.0%</td>
 <td>-</td>
-<td>63.01</td>
+<td>62.81</td>
 <td>-</td>
-<td>2.347</td>
-<td>486.2</td>
+<td>2.389</td>
+<td>486.1</td>
 </tr>
 <tr>
 <td>Puma</td>
 <td>Fixed (3)</td>
 <td>Fixed (3)</td>
-<td>3.17k ±0.9%</td>
-<td>7.8% lower</td>
-<td>58.35</td>
-<td>15.6% lower</td>
-<td>2.499</td>
-<td>432.7</td>
+<td>3.23k ±1.0%</td>
+<td>3.8% lower</td>
+<td>57.93</td>
+<td>13.5% lower</td>
+<td>2.480</td>
+<td>440.5</td>
 </tr>
 <tr>
 <td>Puma</td>
 <td>Scaling (3–16)</td>
 <td>Scaling (3–16)</td>
-<td>3.22k ±1.6%</td>
-<td>9.9% lower</td>
-<td>48.92</td>
-<td>22.4% lower</td>
-<td>2.195</td>
-<td>453.6</td>
+<td>3.37k ±3.4%</td>
+<td>1.9% lower</td>
+<td>48.71</td>
+<td>22.5% lower</td>
+<td>2.193</td>
+<td>441.9</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Fixed (3)</td>
-<td>3.45k ±0.7%</td>
-<td>0.4% higher</td>
-<td>48.74</td>
-<td>29.5% lower</td>
-<td>2.484</td>
-<td>428.7</td>
+<td>3.47k ±0.2%</td>
+<td>3.2% higher</td>
+<td>47.96</td>
+<td>28.4% lower</td>
+<td>2.463</td>
+<td>429.6</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Scaling (3–16)</td>
-<td>3.45k ±0.7%</td>
-<td>3.6% lower</td>
-<td>48.74</td>
-<td>22.7% lower</td>
-<td>2.484</td>
-<td>428.7</td>
+<td>3.47k ±0.2%</td>
+<td>1.0% higher</td>
+<td>47.96</td>
+<td>23.6% lower</td>
+<td>2.463</td>
+<td>429.6</td>
 </tr>
 </tbody>
 </table>
@@ -691,67 +691,67 @@ accounting for shared pages instead of counting them fully in every worker.</p>
 <td>Raptor</td>
 <td>Fixed (3)</td>
 <td>-</td>
-<td>2.99k ±8.0%</td>
+<td>3.21k ±1.3%</td>
 <td>-</td>
-<td>53.99</td>
+<td>49.72</td>
 <td>-</td>
-<td>2.579</td>
-<td>471.7</td>
+<td>2.432</td>
+<td>447.6</td>
 </tr>
 <tr>
 <td>Raptor</td>
 <td>Scaling (3–16)</td>
 <td>-</td>
-<td>3.00k ±1.5%</td>
+<td>3.16k ±0.4%</td>
 <td>-</td>
-<td>50.91</td>
+<td>52.04</td>
 <td>-</td>
-<td>2.549</td>
-<td>496.6</td>
+<td>2.540</td>
+<td>482.7</td>
 </tr>
 <tr>
 <td>Puma</td>
 <td>Fixed (3)</td>
 <td>Fixed (3)</td>
-<td>3.50k ±0.7%</td>
-<td>17.1% higher</td>
-<td>51.64</td>
-<td>4.4% lower</td>
-<td>2.301</td>
-<td>403.7</td>
+<td>3.49k ±2.1%</td>
+<td>8.8% higher</td>
+<td>56.65</td>
+<td>13.9% higher</td>
+<td>2.354</td>
+<td>405.6</td>
 </tr>
 <tr>
 <td>Puma</td>
 <td>Scaling (3–16)</td>
 <td>Scaling (3–16)</td>
-<td>2.90k ±0.3%</td>
-<td>3.5% lower</td>
-<td>64.74</td>
-<td>27.2% higher</td>
-<td>2.222</td>
-<td>470.0</td>
+<td>3.04k ±2.5%</td>
+<td>3.8% lower</td>
+<td>62.89</td>
+<td>20.9% higher</td>
+<td>2.218</td>
+<td>470.8</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Fixed (3)</td>
-<td>3.17k ±1.6%</td>
-<td>6.1% higher</td>
-<td>69.96</td>
-<td>29.6% higher</td>
-<td>2.762</td>
-<td>545.2</td>
+<td>3.19k ±1.5%</td>
+<td>0.3% lower</td>
+<td>70.94</td>
+<td>42.7% higher</td>
+<td>2.740</td>
+<td>533.3</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Scaling (3–16)</td>
-<td>3.17k ±1.6%</td>
-<td>5.6% higher</td>
-<td>69.96</td>
-<td>37.4% higher</td>
-<td>2.762</td>
-<td>545.2</td>
+<td>3.19k ±1.5%</td>
+<td>1.0% higher</td>
+<td>70.94</td>
+<td>36.3% higher</td>
+<td>2.740</td>
+<td>533.3</td>
 </tr>
 </tbody>
 </table>
@@ -775,45 +775,45 @@ accounting for shared pages instead of counting them fully in every worker.</p>
 <td>Raptor</td>
 <td>Fixed (3)</td>
 <td>-</td>
-<td>3.40k ±1.2%</td>
+<td>3.37k ±3.1%</td>
 <td>-</td>
-<td>67.88</td>
+<td>71.03</td>
 <td>-</td>
-<td>2.314</td>
-<td>559.8</td>
+<td>2.362</td>
+<td>555.7</td>
 </tr>
 <tr>
 <td>Raptor</td>
 <td>Scaling (3–16)</td>
 <td>-</td>
-<td>3.38k ±1.3%</td>
+<td>3.36k ±3.7%</td>
 <td>-</td>
-<td>71.11</td>
+<td>70.04</td>
 <td>-</td>
-<td>2.352</td>
-<td>582.9</td>
+<td>2.369</td>
+<td>565.9</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Fixed (3)</td>
-<td>2.68k ±25.9%</td>
-<td>21.2% lower</td>
-<td>135.83</td>
-<td>100.1% higher</td>
-<td>2.396</td>
-<td>571.8</td>
+<td>2.31k ±20.1%</td>
+<td>31.5% lower</td>
+<td>83.58</td>
+<td>17.7% higher</td>
+<td>2.569</td>
+<td>569.9</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Scaling (3–16)</td>
-<td>2.68k ±25.9%</td>
-<td>20.7% lower</td>
-<td>135.83</td>
-<td>91.0% higher</td>
-<td>2.396</td>
-<td>571.8</td>
+<td>2.31k ±20.1%</td>
+<td>31.5% lower</td>
+<td>83.58</td>
+<td>19.3% higher</td>
+<td>2.569</td>
+<td>569.9</td>
 </tr>
 </tbody>
 </table>
@@ -837,34 +837,34 @@ accounting for shared pages instead of counting them fully in every worker.</p>
 <td>Raptor</td>
 <td>Scaling (3–16)</td>
 <td>-</td>
-<td>84.97k ±1.2%</td>
+<td>86.85k ±4.4%</td>
 <td>-</td>
-<td>3.87</td>
+<td>3.77</td>
 <td>-</td>
-<td>0.060</td>
-<td>501.5</td>
+<td>0.058</td>
+<td>512.0</td>
 </tr>
 <tr>
 <td>Puma</td>
 <td>Scaling (3–16)</td>
 <td>Scaling (3–16)</td>
-<td>87.00k ±1.6%</td>
-<td>2.4% higher</td>
-<td>3.83</td>
-<td>1.2% lower</td>
+<td>85.39k ±10.9%</td>
+<td>1.7% lower</td>
+<td>3.95</td>
+<td>4.5% higher</td>
 <td>0.055</td>
-<td>1345.6</td>
+<td>1434.0</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Scaling (3–16)</td>
-<td>102.58k ±1.7%</td>
-<td>20.7% higher</td>
-<td>3.90</td>
-<td>0.7% higher</td>
-<td>0.051</td>
-<td>343.9</td>
+<td>100.90k ±0.7%</td>
+<td>16.2% higher</td>
+<td>4.00</td>
+<td>6.1% higher</td>
+<td>0.053</td>
+<td>340.5</td>
 </tr>
 </tbody>
 </table>
@@ -888,83 +888,83 @@ accounting for shared pages instead of counting them fully in every worker.</p>
 <td>Raptor</td>
 <td>Fixed (3)</td>
 <td>-</td>
-<td>3.00k ±9.0%</td>
+<td>3.06k ±9.1%</td>
 <td>-</td>
-<td>49.72</td>
+<td>53.61</td>
 <td>-</td>
-<td>2.324</td>
-<td>348.0</td>
+<td>2.348</td>
+<td>346.3</td>
 </tr>
 <tr>
 <td>Raptor</td>
 <td>Scaling (3–16)</td>
 <td>-</td>
-<td>7.47k ±1.8%</td>
+<td>7.50k ±1.5%</td>
 <td>-</td>
-<td>24.34</td>
+<td>24.32</td>
 <td>-</td>
-<td>0.497</td>
-<td>343.7</td>
+<td>0.483</td>
+<td>346.0</td>
 </tr>
 <tr>
 <td>Puma</td>
 <td>Fixed (3)</td>
 <td>Fixed (3)</td>
-<td>0.34k ±0.6%</td>
-<td>88.7% lower</td>
-<td>340.57</td>
-<td>584.9% higher</td>
-<td>1.664</td>
-<td>226.6</td>
+<td>0.34k ±5.4%</td>
+<td>89.0% lower</td>
+<td>326.99</td>
+<td>510.0% higher</td>
+<td>1.644</td>
+<td>271.0</td>
 </tr>
 <tr>
 <td>Puma</td>
 <td>Scaling (3–16)</td>
 <td>Scaling (3–16)</td>
-<td>7.42k ±0.7%</td>
-<td>0.7% lower</td>
-<td>24.60</td>
-<td>1.1% higher</td>
-<td>0.431</td>
-<td>309.1</td>
+<td>7.35k ±1.2%</td>
+<td>1.9% lower</td>
+<td>24.87</td>
+<td>2.3% higher</td>
+<td>0.433</td>
+<td>308.3</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Fixed (3)</td>
-<td>7.37k ±3.3%</td>
-<td>145.7% higher</td>
-<td>24.82</td>
-<td>50.1% lower</td>
-<td>0.380</td>
-<td>340.0</td>
+<td>7.62k ±2.4%</td>
+<td>148.7% higher</td>
+<td>23.90</td>
+<td>55.4% lower</td>
+<td>0.382</td>
+<td>339.9</td>
 </tr>
 <tr>
 <td>Falcon</td>
 <td>Fibers</td>
 <td>Scaling (3–16)</td>
-<td>7.37k ±3.3%</td>
-<td>1.3% lower</td>
-<td>24.82</td>
-<td>2.0% higher</td>
-<td>0.380</td>
-<td>340.0</td>
+<td>7.62k ±2.4%</td>
+<td>1.6% higher</td>
+<td>23.90</td>
+<td>1.7% lower</td>
+<td>0.382</td>
+<td>339.9</td>
 </tr>
 <tr>
 <td>Raptor (enum)</td>
 <td>Fixed (3)</td>
 <td>-</td>
-<td>0.86k ±1.4%</td>
+<td>0.87k ±0.4%</td>
 <td>-</td>
-<td>66.09</td>
+<td>68.53</td>
 <td>-</td>
-<td>8.248</td>
-<td>325.6</td>
+<td>8.211</td>
+<td>320.3</td>
 </tr>
 </tbody>
 </table>
-<p>Puma, Fixed (3) had 95 timeouts across all samples.</p>
-<p>Raptor (enum), Fixed (3) had 15 timeouts across all samples.</p>
+<p>Puma, Fixed (3) had 40 timeouts, 1 stalled stream across all samples.</p>
+<p>Raptor (enum), Fixed (3) had 19 timeouts across all samples.</p>
 <blockquote>
 <p>ruby 4.1.0dev (2026-11-10T00:02:04Z HEAD 7a07e456e4) +YJIT +PRISM [aarch64-linux]
 10 workers, 120 HTTP/1.1 client connections, 40 HTTP/2 connections × 3 streams.</p>
@@ -988,7 +988,7 @@ be a safe, welcoming space for collaboration, and contributors are expected to a
 follow the <a href="https://github.com/joshuay03/raptor/blob/main/CODE_OF_CONDUCT.md">code of conduct</a>.</p></div></div>
 
       <div id="footer">
-  Generated on Fri Dec 11 21:24:44 2026 by
+  Generated on Sat Dec 12 05:13:28 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-4.0.10).
 </div>
