@@ -410,23 +410,23 @@
       <pre class="lines">
 
 
-1140
-1141
-1142
-1143
-1144
-1145
-1146
-1147
-1148
-1149
-1150
 1151
 1152
-1153</pre>
+1153
+1154
+1155
+1156
+1157
+1158
+1159
+1160
+1161
+1162
+1163
+1164</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'ext/raptor_http/raptor_http.c', line 1140</span>
+      <pre class="code"><span class="info file"># File 'ext/raptor_http/raptor_http.c', line 1151</span>
 
 static VALUE parser_chunked_encode(VALUE self, VALUE buffer, VALUE chunk) {
   Check_Type(buffer, T_STRING);
@@ -471,183 +471,31 @@ static VALUE parser_chunked_encode(VALUE self, VALUE buffer, VALUE chunk) {
       <pre class="lines">
 
 
-960
-961
-962
-963
-964
-965
-966
-967
-968
-969
-970
-971
-972
-973
-974
-975
-976
-977
-978
-979
-980
-981
-982
-983
-984
-985
-986
-987
-988
-989
-990
-991
-992
-993
-994
-995
-996
-997
-998
-999
-1000
-1001
-1002
-1003
-1004
-1005
-1006
-1007
-1008
-1009
-1010
-1011
-1012
-1013
-1014
-1015
-1016
-1017
-1018
-1019
-1020
-1021
-1022
-1023
-1024
-1025
-1026
-1027
-1028
-1029
-1030
-1031
-1032
-1033
-1034
-1035
-1036
-1037
-1038
-1039
-1040
-1041
-1042
-1043
-1044
-1045
-1046</pre>
+1047
+1048
+1049
+1050
+1051
+1052
+1053
+1054
+1055
+1056
+1057</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'ext/raptor_http/raptor_http.c', line 960</span>
+      <pre class="code"><span class="info file"># File 'ext/raptor_http/raptor_http.c', line 1047</span>
 
 static VALUE parser_decode_chunked(int argc, VALUE *argv, VALUE self) {
-  VALUE buffer, max_size;
-  rb_scan_args(argc, argv, &quot;11&quot;, &amp;buffer, &amp;max_size);
+  VALUE buffer, max_size, resume;
+  rb_scan_args(argc, argv, &quot;12&quot;, &amp;buffer, &amp;max_size, &amp;resume);
   Check_Type(buffer, T_STRING);
+  if (!NIL_P(resume)) return parser_decode_chunked_partial(buffer, max_size, resume);
 
-  const char *buf = RSTRING_PTR(buffer);
-  size_t len = (size_t)RSTRING_LEN(buffer);
-  size_t offset = 0;
-  size_t overhead = 0;
-  int has_max = !NIL_P(max_size);
-  size_t max_bytes = has_max ? NUM2SIZET(max_size) : 0;
-
-  VALUE decoded = rb_str_buf_new((long)len);
-
-  while (offset &lt; len) {
-    int malformed = 0;
-    const char *crlf = find_crlf(buf + offset, len - offset, &amp;malformed);
-    size_t line_bytes = crlf ? (size_t)(crlf - (buf + offset)) + 2 : len - offset;
-    if (malformed || line_bytes &gt; MAX_CHUNK_OVERHEAD)
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-    if (!crlf) return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
-
-    size_t line_len = (size_t)(crlf - (buf + offset));
-    size_t size_len = 0;
-    uint64_t chunk_size = 0;
-    while (size_len &lt; line_len) {
-      char c = buf[offset + size_len];
-      uint64_t digit;
-      if (c &gt;= &#39;0&#39; &amp;&amp; c &lt;= &#39;9&#39;) digit = (uint64_t)(c - &#39;0&#39;);
-      else if (c &gt;= &#39;a&#39; &amp;&amp; c &lt;= &#39;f&#39;) digit = (uint64_t)(c - &#39;a&#39; + 10);
-      else if (c &gt;= &#39;A&#39; &amp;&amp; c &lt;= &#39;F&#39;) digit = (uint64_t)(c - &#39;A&#39; + 10);
-      else break;
-      if (chunk_size &gt; (UINT64_MAX &gt;&gt; 4)) return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-      chunk_size = (chunk_size &lt;&lt; 4) | digit;
-      size_len++;
-    }
-    if (size_len == 0 || !valid_chunk_extensions(buf + offset + size_len, crlf))
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-    if (chunk_size &gt; (uint64_t)(SIZE_MAX / 2)) return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-
-    size_t crlf_offset = offset + line_len;
-
-    if (chunk_size == 0) {
-      size_t trailer_offset = crlf_offset + 2;
-      while (1) {
-        if (trailer_offset &gt;= len) return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
-        const char *tcrlf = find_crlf(buf + trailer_offset, len - trailer_offset, &amp;malformed);
-        size_t terminal_bytes = tcrlf ? (size_t)(tcrlf - (buf + offset)) + 2 : len - offset;
-        if (malformed || terminal_bytes &gt; MAX_CHUNK_OVERHEAD)
-          return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-        if (!tcrlf) return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
-        if (tcrlf == buf + trailer_offset) return rb_ary_new_from_args(3, decoded, ID2SYM(id_complete), SIZET2NUM(trailer_offset + 2));
-        if (!valid_trailer_line(buf + trailer_offset, tcrlf))
-          return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-        trailer_offset = (size_t)(tcrlf - buf) + 2;
-      }
-    }
-
-    size_t decoded_len = (size_t)RSTRING_LEN(decoded);
-    if (has_max &amp;&amp; (decoded_len + (size_t)chunk_size) &gt; max_bytes) {
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_too_large));
-    }
-
-    overhead += line_len + 4;
-    if (overhead &gt; (decoded_len + (size_t)chunk_size + MAX_CHUNK_OVERHEAD)) {
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-    }
-
-    size_t data_offset = crlf_offset + 2;
-    size_t available = len &gt; data_offset ? len - data_offset : 0;
-    size_t bytes_to_copy = (size_t)chunk_size &lt; available ? (size_t)chunk_size : available;
-    rb_str_cat(decoded, buf + data_offset, (long)bytes_to_copy);
-
-    if (available &lt;= (size_t)chunk_size)
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
-    if (buf[data_offset + (size_t)chunk_size] != &#39;\r&#39;)
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-    if (available == (size_t)chunk_size + 1)
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
-    if (buf[data_offset + (size_t)chunk_size + 1] != &#39;\n&#39;)
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-
-    offset = data_offset + (size_t)chunk_size + 2;
-  }
-
-  return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
+  resume = rb_ary_new_from_args(5, INT2FIX(0), INT2FIX(0), INT2FIX(0), INT2FIX(0), INT2FIX(0));
+  VALUE result = parser_decode_chunked_partial(buffer, max_size, resume);
+  rb_ary_resize(result, rb_ary_entry(result, 1) == ID2SYM(id_complete) ? 3 : 2);
+  return result;
 }</pre>
     </td>
   </tr>
@@ -669,15 +517,15 @@ static VALUE parser_decode_chunked(int argc, VALUE *argv, VALUE self) {
       <pre class="lines">
 
 
-1133
-1134
-1135
-1136
-1137
-1138</pre>
+1144
+1145
+1146
+1147
+1148
+1149</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'ext/raptor_http/raptor_http.c', line 1133</span>
+      <pre class="code"><span class="info file"># File 'ext/raptor_http/raptor_http.c', line 1144</span>
 
 static VALUE parser_format_headers(VALUE self, VALUE buffer, VALUE headers) {
   Check_Type(buffer, T_STRING);
@@ -727,13 +575,13 @@ static VALUE parser_format_headers(VALUE self, VALUE buffer, VALUE headers) {
       <pre class="lines">
 
 
-1075
-1076
-1077
-1078</pre>
+1086
+1087
+1088
+1089</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'ext/raptor_http/raptor_http.c', line 1075</span>
+      <pre class="code"><span class="info file"># File 'ext/raptor_http/raptor_http.c', line 1086</span>
 
 static VALUE parser_illegal_header_key_p(VALUE self, VALUE key) {
   Check_Type(key, T_STRING);
@@ -781,13 +629,13 @@ static VALUE parser_illegal_header_key_p(VALUE self, VALUE key) {
       <pre class="lines">
 
 
-1080
-1081
-1082
-1083</pre>
+1091
+1092
+1093
+1094</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'ext/raptor_http/raptor_http.c', line 1080</span>
+      <pre class="code"><span class="info file"># File 'ext/raptor_http/raptor_http.c', line 1091</span>
 
 static VALUE parser_illegal_header_value_p(VALUE self, VALUE value) {
   Check_Type(value, T_STRING);
@@ -1107,7 +955,7 @@ static VALUE parser_reset(VALUE self) {
 </div>
 
       <div id="footer">
-  Generated on Sun Dec 13 08:10:39 2026 by
+  Generated on Sun Dec 13 10:07:24 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-4.0.10).
 </div>
