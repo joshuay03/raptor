@@ -280,14 +280,21 @@ module Raptor
       reason = nil
       body = DetachedBody.new
       body.on_close { |closed| reason = closed }
+      input = Tempfile.new("raptor-body")
+      path = input.path
 
-      assert reactor.attach_http2_body(1, 3, body, proc {})
+      assert reactor.attach_http2_body(1, 3, body, proc {}, input: input)
+      refute_predicate input, :closed?
       Timeout.timeout(1) { reactor.drain_detached_bodies(Process.clock_gettime(Process::CLOCK_MONOTONIC)) }
+
+      assert_predicate input, :closed?
+      refute File.exist?(path)
       Timeout.timeout(1) { callbacks.pop.call }
 
       assert_equal :shutdown, reason
       assert_predicate body, :closed?
     ensure
+      input&.close!
       reactor&.shutdown
       Timeout.timeout(1) { reactor_thread&.join }
       reader&.close

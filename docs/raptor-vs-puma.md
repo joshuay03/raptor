@@ -304,7 +304,9 @@ The published run uses development Ruby, not the minimum supported Ruby version.
 
 Cluster mode carries process and coordination costs in a small container. In-process mode avoids worker forks, but app threads still share one main-Ractor GVL. Direct HTTP/2 and detached streaming are useful only when the deployment or application uses them. A synthetic fifteen-second run does not establish long-term stability, memory behavior, overload recovery or production readiness.
 
-Request bodies are fully buffered before the app runs. Both protocols apply `connection.max_body_size`, which defaults to unlimited. HTTP/1 copies larger bodies to a tempfile after receipt, which does not bound peak receive memory. HTTP/2 keeps accepted bodies in memory. Public deployments should set a finite body-size limit and enforce concurrent-upload limits at a reverse proxy, with request buffering for slow uploads.
+Request bodies are fully received before the app runs. Both protocols spool bodies above `connection.body_spool_threshold` to a tempfile as they arrive, with a default threshold of 1 MiB. Setting it to `nil` keeps bodies in memory.
+
+Spooling limits retained body buffers, but concurrent uploads still consume memory, disk space and connections. Both protocols apply `connection.max_body_size`, which defaults to unlimited. Public deployments should set a finite body-size limit and enforce concurrent-upload limits at a reverse proxy, with request buffering for slow uploads.
 
 Try Raptor with your thread-safe Rack application, especially if direct HTTP/2 or detached streaming would be useful. Measure throughput, latency, CPU, memory and failures alongside the server you use today.
 

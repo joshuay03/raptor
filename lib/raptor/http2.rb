@@ -104,11 +104,12 @@ module Raptor
       # @param stream_id [Integer] the HTTP/2 stream identifier
       # @param body [DetachedBody] the response body
       # @param finished [Proc] called with the close reason
+      # @param input [StringIO, Tempfile] request input owned until the response finishes
       # @return [Boolean] whether the reactor accepted the body
       #
-      # @rbs (Integer stream_id, DetachedBody body, ^(Symbol) -> void finished) -> bool
-      def attach_body(stream_id, body, finished)
-        @reactor.attach_http2_body(@connection_id, stream_id, body, finished)
+      # @rbs (Integer stream_id, DetachedBody body, ^(Symbol) -> void finished, input: StringIO | Tempfile) -> bool
+      def attach_body(stream_id, body, finished, input:)
+        @reactor.attach_http2_body(@connection_id, stream_id, body, finished, input: input)
       end
     end
 
@@ -593,7 +594,8 @@ module Raptor
           end
 
           body = stream[:body] || ""
-          if max_body_size && body.bytesize + chunk.bytesize > max_body_size
+          body_size = (stream[:body_size] || 0) + chunk.bytesize
+          if max_body_size && body_size > max_body_size
             headers = parser.encode_headers([[":status", "413"], ["content-length", "0"]])
             outgoing_frames << parser.build_frame(:headers, FLAG_END_HEADERS | FLAG_END_STREAM, stream_id, headers)
             if frame[:flags].anybits?(FLAG_END_STREAM)
@@ -609,7 +611,7 @@ module Raptor
             outgoing_frames << parser.build_frame(:window_update, 0, stream_id, [stream_window_used].pack("N"))
             stream_window_used = 0
           end
-          stream = stream.merge(body: body + chunk, window_used: stream_window_used)
+          stream = stream.merge(body: body + chunk, body_size: body_size, window_used: stream_window_used)
 
           if frame[:flags].anybits?(FLAG_END_STREAM)
             stream_headers = stream[:headers] || []
@@ -799,6 +801,13 @@ module Raptor
     #
     # @rbs (Hash[Symbol, untyped] data, String buffer, Array[untyped] hpack_table, Hash[Integer, Hash[Symbol, untyped]] streams, Array[String] outgoing_frames, Array[Hash[Symbol, untyped]] completed_requests, Array[Integer] cancelled_streams, Array[[Integer, Integer]] window_updates, Array[String] ping_acknowledgements, Integer? peer_initial_window_size, Integer connection_window, bool preface_received, Integer last_client_stream_id, Hash[Symbol, untyped]? pending_headers, bool close_connection) -> Hash[Symbol, untyped]
     def self.build_result(data, buffer, hpack_table, streams, outgoing_frames, completed_requests, cancelled_streams, window_updates, ping_acknowledgements, peer_initial_window_size, connection_window, preface_received, last_client_stream_id, pending_headers, close_connection)
+      body_deltas = {}
+      streams = streams.each_with_object({}) do |(id, stream), result|
+        body_deltas[id] = stream[:body] if stream[:body]
+        result[id] = stream.reject { |key, _| key == :body }
+      end
+      active = streams.reject { |_, stream| stream[:too_large] }.keys + completed_requests.map { |request| request[:stream_id] }
+      discarded_uploads = (data[:http2_streams] || {}).keys - active
       result = {
         id: data[:id],
         protocol: :http2,
@@ -806,6 +815,8 @@ module Raptor
         max_body_size: data[:max_body_size],
         hpack_table: hpack_table,
         http2_streams: streams,
+        body_deltas: body_deltas,
+        discarded_uploads: discarded_uploads,
         http2_window: connection_window,
         http2_preface_received: preface_received,
         http2_last_client_stream_id: last_client_stream_id,
@@ -960,10 +971,6 @@ module Raptor
         return
       end
 
-      while socket.respond_to?(:pending) && socket.pending.positive?
-        buffer << socket.read_nonblock(socket.pending)
-      end
-
       result = Http2.process_frames(initial_state.merge(buffer: buffer))
       handle_parsed_request(result, reactor, thread_pool)
     rescue => error
@@ -983,14 +990,22 @@ module Raptor
     #
     # @rbs (Hash[Symbol, untyped] parsed_request, Reactor reactor, AtomicThreadPool thread_pool) -> void
     def handle_parsed_request(parsed_request, reactor, thread_pool)
+      handled = false
       socket = reactor.socket_for(parsed_request[:id])
       return unless socket
 
       writer = reactor.writer_for(parsed_request[:id])
       flow_control = reactor.flow_control_for(parsed_request[:id])
+      uploads = reactor.uploads_for(parsed_request[:id])
+      return unless uploads
 
       rounds = 0
       loop do
+        (parsed_request[:discarded_uploads] || []).each { |stream_id| uploads.discard(stream_id) }
+        parsed_request[:cancelled_streams]&.each { |stream_id| uploads.discard(stream_id) }
+        (parsed_request[:body_deltas] || {}).each do |stream_id, bytes|
+          uploads.fetch(stream_id)&.append(bytes)
+        end
         reactor.acknowledge_http2_ping(parsed_request[:id], parsed_request[:ping_acknowledgements])
         parsed_request[:cancelled_streams]&.each do |stream_id|
           flow_control.cancel_stream(stream_id)
@@ -1014,16 +1029,23 @@ module Raptor
           remote_addr = parsed_request[:remote_addr] || Server::DEFAULT_REMOTE_ADDR
 
           unless reactor.dispatch_http2_stream(parsed_request[:id], stream_id)
+            uploads.discard(stream_id)
             write_reset_stream(socket, writer, stream_id, ERROR_REFUSED_STREAM)
             next
           end
 
+          upload = uploads.fetch(stream_id)
+          next unless upload && upload.append(request[:body] || "")
+
           thread_pool << proc do
-            dispatch_stream_request(
-              socket, writer, flow_control, stream_id,
-              request[:headers], request[:body],
-              remote_addr: remote_addr
-            )
+            Thread.handle_interrupt(Exception => :never) do
+              input = upload.take
+              uploads.discard(stream_id)
+              if input
+                dispatch_stream_request(socket, writer, flow_control, stream_id,
+                  request[:headers], input, remote_addr: remote_addr)
+              end
+            end
           end
         end
 
@@ -1037,7 +1059,13 @@ module Raptor
         parsed_request = Http2.process_frames(parsed_request.merge(buffer: parsed_request[:buffer] + next_batch))
       end
 
-      reactor.update_state(parsed_request)
+      reactor.update_state(parsed_request.merge(body_deltas: nil, completed_requests: nil))
+      handled = true
+    ensure
+      unless handled
+        reactor.discard_uploads(parsed_request[:id])
+        reactor.close_connection(parsed_request[:id])
+      end
     end
 
     private
@@ -1089,10 +1117,6 @@ module Raptor
         return
       end
 
-      while socket.respond_to?(:pending) && socket.pending.positive?
-        buffer << socket.read_nonblock(socket.pending)
-      end
-
       buffer
     end
 
@@ -1104,11 +1128,11 @@ module Raptor
     # @param flow_control [FlowControl] per-connection outbound flow controller
     # @param stream_id [Integer] the HTTP/2 stream identifier
     # @param headers [Array<Array(String, String)>] request headers
-    # @param body [String] request body
+    # @param body [String, StringIO, Tempfile] request body
     # @param remote_addr [String] the client IP address
     # @return [void]
     #
-    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[String, String]] headers, String body, remote_addr: String) -> void
+    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[String, String]] headers, String | StringIO | Tempfile body, remote_addr: String) -> void
     def dispatch_stream_request(socket, writer, flow_control, stream_id, headers, body, remote_addr:)
       if @clean_fiber_locals
         Fiber.new { perform_stream_request(socket, writer, flow_control, stream_id, headers, body, remote_addr: remote_addr) }.resume
@@ -1126,11 +1150,11 @@ module Raptor
     # @param flow_control [FlowControl] per-connection outbound flow controller
     # @param stream_id [Integer] the HTTP/2 stream identifier
     # @param headers [Array<Array(String, String)>] request headers
-    # @param body [String] request body
+    # @param body [String, StringIO, Tempfile] request body
     # @param remote_addr [String] the client IP address
     # @return [void]
     #
-    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[String, String]] headers, String body, remote_addr: String) -> void
+    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[String, String]] headers, String | StringIO | Tempfile body, remote_addr: String) -> void
     def perform_stream_request(socket, writer, flow_control, stream_id, headers, body, remote_addr:)
       env = nil
       status = nil
@@ -1138,73 +1162,81 @@ module Raptor
       response_started = false
       detached = false
 
-      flow_control.check(stream_id)
-      env = build_rack_env(headers, body, socket, writer, flow_control, stream_id, remote_addr: remote_addr)
-      status, response_headers, response_body = @app.call(env)
+      Thread.handle_interrupt(Exception => :immediate) do
+        flow_control.check(stream_id)
+        env = build_rack_env(headers, body, socket, writer, flow_control, stream_id, remote_addr: remote_addr)
+        input = env[Rack::RACK_INPUT]
+        status, response_headers, response_body = @app.call(env)
 
-      no_body = env[Rack::REQUEST_METHOD] == "HEAD" || Http.no_entity_body_status?(status)
-      if response_body.is_a?(DetachedBody) && !no_body
-        finished = proc do |reason|
-          error = StreamClosedError.new unless reason == :closed
-          write_access_log(env, status, "-", remote_addr) if @access_log_io
-          Http.call_response_finished(env, status, response_headers, error)
-          flow_control.discard_stream(stream_id)
-        end
-        write_detached_response(socket, writer, flow_control, stream_id, status, response_headers, response_body, finished) do
-          response_started = true
-        end
-        detached = true
-        return
-      end
-
-      response_size = write_response(
-        socket,
-        writer,
-        flow_control,
-        stream_id,
-        status,
-        response_headers,
-        response_body,
-        trailers: env[RESPONSE_TRAILERS],
-        request_method: env[Rack::REQUEST_METHOD]
-      ) { response_started = true }
-      write_access_log(env, status, response_size, remote_addr) if @access_log_io
-      Http.call_response_finished(env, status, response_headers, nil)
-    rescue StreamClosedError => error
-      Http.call_response_finished(env, status, response_headers, error)
-    rescue => error
-      Http.call_response_finished(env, status, response_headers, error)
-      if response_started
-        write_reset_stream(socket, writer, stream_id, ERROR_INTERNAL_ERROR)
-      else
-        begin
-          response = @error_response&.call(env, error, 500)
-          if response
-            status, response_headers, response_body = response
-            write_response(
-              socket, writer, flow_control, stream_id, status, response_headers, response_body,
-              trailers: {}, request_method: env && env[Rack::REQUEST_METHOD]
-            ) { response_started = true }
-          else
-            write_error_response(socket, writer, stream_id)
+        no_body = env[Rack::REQUEST_METHOD] == "HEAD" || Http.no_entity_body_status?(status)
+        if response_body.is_a?(DetachedBody) && !no_body
+          finished = proc do |reason|
+            error = StreamClosedError.new unless reason == :closed
+            write_access_log(env, status, "-", remote_addr) if @access_log_io
+            Http.call_response_finished(env, status, response_headers, error)
+          ensure
+            flow_control.discard_stream(stream_id)
           end
-        rescue => fallback_error
-          Log.rescued_error(fallback_error)
-          if response_started
-            write_reset_stream(socket, writer, stream_id, ERROR_INTERNAL_ERROR)
-          else
-            write_error_response(socket, writer, stream_id)
+          write_detached_response(socket, writer, flow_control, stream_id, status, response_headers,
+            response_body, finished, input: input) do
+            response_started = true
+          end
+          detached = true
+          return
+        end
+
+        response_size = write_response(
+          socket,
+          writer,
+          flow_control,
+          stream_id,
+          status,
+          response_headers,
+          response_body,
+          trailers: env[RESPONSE_TRAILERS],
+          request_method: env[Rack::REQUEST_METHOD]
+        ) { response_started = true }
+        write_access_log(env, status, response_size, remote_addr) if @access_log_io
+        Http.call_response_finished(env, status, response_headers, nil)
+      rescue StreamClosedError => error
+        Http.call_response_finished(env, status, response_headers, error)
+      rescue => error
+        Http.call_response_finished(env, status, response_headers, error)
+        if response_started
+          write_reset_stream(socket, writer, stream_id, ERROR_INTERNAL_ERROR)
+        else
+          begin
+            response = @error_response&.call(env, error, 500)
+            if response
+              status, response_headers, response_body = response
+              write_response(
+                socket, writer, flow_control, stream_id, status, response_headers, response_body,
+                trailers: {}, request_method: env && env[Rack::REQUEST_METHOD]
+              ) { response_started = true }
+            else
+              write_error_response(socket, writer, stream_id)
+            end
+          rescue => fallback_error
+            Log.rescued_error(fallback_error)
+            if response_started
+              write_reset_stream(socket, writer, stream_id, ERROR_INTERNAL_ERROR)
+            else
+              write_error_response(socket, writer, stream_id)
+            end
           end
         end
-      end
 
-      if @on_error
-        @on_error.call(env, error) rescue nil
-      else
-        raise
+        if @on_error
+          @on_error.call(env, error) rescue nil
+        else
+          raise
+        end
       end
     ensure
-      flow_control.discard_stream(stream_id) if flow_control && !detached
+      unless detached
+        body.close! if body.respond_to?(:close!)
+        flow_control.discard_stream(stream_id) if flow_control
+      end
     end
 
     # Starts a detached HTTP/2 response after writing its response headers.
@@ -1217,18 +1249,19 @@ module Raptor
     # @param headers [Hash] response headers from the Rack application
     # @param body [DetachedBody] the response body
     # @param finished [Proc] called with the close reason
+    # @param input [StringIO, Tempfile] request input owned until the response finishes
     # @yield once the response headers are queued
     # @return [void]
     #
-    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Integer status, Hash[String, String | Array[String]] headers, DetachedBody body, ^(Symbol) -> void finished) { () -> void } -> void
-    def write_detached_response(socket, writer, flow_control, stream_id, status, headers, body, finished)
+    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Integer status, Hash[String, String | Array[String]] headers, DetachedBody body, ^(Symbol) -> void finished, input: StringIO | Tempfile) { () -> void } -> void
+    def write_detached_response(socket, writer, flow_control, stream_id, status, headers, body, finished, input:)
       flow_control.check(stream_id)
       parser = Http2Parser.new
       headers = { "date" => Time.now.httpdate }.merge(headers)
       encoded = parser.encode_response_headers(status, headers)
       writer.write_frames(socket, [parser.build_frame(:headers, FLAG_END_HEADERS, stream_id, encoded)])
       yield
-      attached = writer.attach_body(stream_id, body, finished)
+      attached = writer.attach_body(stream_id, body, finished, input: input)
       write_reset_stream(socket, writer, stream_id, ERROR_REFUSED_STREAM) unless attached
     end
 
@@ -1363,7 +1396,7 @@ module Raptor
     # Builds a Rack environment hash from HTTP/2 headers and body.
     #
     # @param headers [Array<Array(String, String)>] HTTP/2 header pairs
-    # @param body [String] the request body
+    # @param body [String, StringIO, Tempfile] the request body
     # @param socket [TCPSocket, OpenSSL::SSL::SSLSocket] the connection socket
     # @param writer [Writer] frame writer for the connection
     # @param flow_control [FlowControl] per-connection outbound flow controller
@@ -1371,7 +1404,7 @@ module Raptor
     # @param remote_addr [String] the client IP address
     # @return [Hash] fully populated Rack environment hash
     #
-    # @rbs (Array[[String, String]] headers, String body, TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, remote_addr: String) -> Hash[String, untyped]
+    # @rbs (Array[[String, String]] headers, String | StringIO | Tempfile body, TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, remote_addr: String) -> Hash[String, untyped]
     def build_rack_env(headers, body, socket, writer, flow_control, stream_id, remote_addr:)
       env = {}
       underscored_headers = nil
@@ -1411,7 +1444,7 @@ module Raptor
 
       env[Rack::SERVER_PROTOCOL] = SERVER_PROTOCOL
       env[Rack::RACK_VERSION] = Rack::VERSION
-      env[Rack::RACK_INPUT] = StringIO.new(body).set_encoding(Encoding::ASCII_8BIT)
+      env[Rack::RACK_INPUT] = body.is_a?(String) ? StringIO.new(body).set_encoding(Encoding::ASCII_8BIT) : body
       env[Rack::RACK_ERRORS] = $stderr
       env[Rack::RACK_RESPONSE_FINISHED] = []
       env[Rack::RACK_EARLY_HINTS] = proc do |hints|
@@ -1423,8 +1456,9 @@ module Raptor
       env[Rack::PATH_INFO] = "" unless env.key?(Rack::PATH_INFO)
       env[Rack::QUERY_STRING] = "" unless env.key?(Rack::QUERY_STRING)
 
-      if body.bytesize.positive? && !env.key?(Http::CONTENT_LENGTH)
-        env[Http::CONTENT_LENGTH] = body.bytesize.to_s
+      body_size = body.is_a?(String) ? body.bytesize : body.size
+      if body_size.positive? && !env.key?(Http::CONTENT_LENGTH)
+        env[Http::CONTENT_LENGTH] = body_size.to_s
       end
 
       env[Http::REMOTE_ADDR] = remote_addr

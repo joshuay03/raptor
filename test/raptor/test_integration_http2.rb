@@ -2,6 +2,7 @@
 
 require "test_helper"
 
+require "digest"
 require "openssl"
 
 require "http/2"
@@ -224,6 +225,138 @@ module Raptor
 
           assert_equal status == "200" ? body : "", response[:body]
         end
+      ensure
+        socket&.close
+      end
+    end
+
+    def test_uploads_spool_and_rewind_with_data_or_trailing_headers
+      @options[:connection] = @options[:connection].merge(body_spool_threshold: 65_536)
+      @options[:app] = proc do |env|
+        input = env[Rack::RACK_INPUT]
+        value = input.read
+        input.rewind
+        [200, {}, ["#{input.class}|#{value.bytesize}|#{input.read == value}|#{Digest::SHA256.hexdigest(value)}|#{env['CONTENT_LENGTH']}"]]
+      end
+
+      with_http2_server do |port|
+        socket = nil
+        [65_535, 65_536, 65_537, 524_288].each do |size|
+          body = ("0123456789abcdefghijklmnopqrstuvwxyz" * (size / 36 + 1)).byteslice(0, size)
+          [false, true].each do |trailers|
+            socket = connect_http2(port)
+            conn = HTTP2::Client.new
+            conn.on(:frame) { |bytes| socket.write(bytes) }
+            stream = conn.new_stream
+            response = +""
+            closed = false
+            stream.on(:data) { |bytes| response << bytes }
+            stream.on(:close) { closed = true }
+            stream.headers({ ":method" => "POST", ":path" => "/", ":scheme" => "https", ":authority" => "localhost" }, end_stream: false)
+            stream.data(body, end_stream: !trailers)
+            if trailers
+              Timeout.timeout(5) { conn << socket.readpartial(65_536) until stream.buffered_amount.zero? && conn.buffered_amount.zero? }
+              stream.headers({ "checksum" => "ignored" }, end_stream: true)
+            end
+            Timeout.timeout(5) { conn << socket.readpartial(65_536) until closed }
+            expected_class = size > 65_536 ? "Tempfile" : "StringIO"
+
+            assert_equal "#{expected_class}|#{size}|true|#{Digest::SHA256.hexdigest(body)}|#{size}", response
+            socket.close
+          end
+        end
+      ensure
+        socket&.close
+      end
+    end
+
+    def test_detached_response_can_read_spooled_input_after_the_application_returns
+      @options[:threads] = 1
+      @options[:max_threads] = 1
+      @options[:connection] = @options[:connection].merge(body_spool_threshold: 4096)
+      release = Queue.new
+      @options[:app] = proc do |env|
+        if env[Rack::PATH_INFO] == "/release"
+          release << true
+          [200, {}, ["released"]]
+        else
+          input = env[Rack::RACK_INPUT]
+          body = DetachedBody.new
+          body.on_open do |stream|
+            Thread.new do
+              release.pop
+              begin
+                stream.try_write(input.read)
+              rescue IOError => error
+                stream.try_write(error.message)
+              ensure
+                stream.close
+              end
+            end
+          end
+          [200, {}, body]
+        end
+      end
+
+      with_http2_server do |port|
+        socket = connect_http2(port)
+        conn = HTTP2::Client.new
+        conn.on(:frame) { |bytes| socket.write(bytes) }
+        upload = conn.new_stream
+        response = +""
+        started = false
+        closed = false
+        upload.on(:headers) { started = true }
+        upload.on(:data) { |bytes| response << bytes }
+        upload.on(:close) { closed = true }
+        upload.headers({ ":method" => "POST", ":path" => "/", ":scheme" => "https", ":authority" => "localhost" }, end_stream: false)
+        bytes = "request body" * 1024
+        upload.data(bytes.dup)
+        Timeout.timeout(5) { conn << socket.readpartial(65_536) until started }
+
+        following = conn.new_stream
+        following.headers({ ":method" => "GET", ":path" => "/release", ":scheme" => "https", ":authority" => "localhost" }, end_stream: true)
+        Timeout.timeout(5) { conn << socket.readpartial(65_536) until closed }
+
+        assert_equal bytes, response
+      ensure
+        socket&.close
+      end
+    end
+
+    def test_reset_removes_unfinished_spooled_upload_and_keeps_connection_usable
+      @options[:connection] = @options[:connection].merge(body_spool_threshold: 4096)
+      marker = "raptor-h2-upload-#{Process.pid}-#{object_id}"
+
+      with_http2_server("rack_input.ru") do |port|
+        socket = connect_http2(port)
+        conn = HTTP2::Client.new
+        conn.on(:frame) { |bytes| socket.write(bytes) }
+        stream = conn.new_stream
+        stream.headers({ ":method" => "POST", ":path" => "/", ":scheme" => "https", ":authority" => "localhost" }, end_stream: false)
+        stream.data(marker + "x" * 131_072, end_stream: false)
+        path = wait_until do
+          conn << socket.readpartial(65_536) if socket.wait_readable(0.05)
+          Dir.glob(File.join(Dir.tmpdir, "raptor-body*")).find do |candidate|
+            File.open(candidate, "rb") { |file| file.read(marker.bytesize) == marker } rescue false
+          end
+        end
+
+        assert_operator File.size(path), :>=, 4096
+        stream.cancel
+        wait_until { !File.exist?(path) }
+        refute File.exist?(path)
+
+        following = conn.new_stream
+        response = +""
+        closed = false
+        following.on(:data) { |bytes| response << bytes }
+        following.on(:close) { closed = true }
+        following.headers({ ":method" => "POST", ":path" => "/", ":scheme" => "https", ":authority" => "localhost" }, end_stream: false)
+        following.data("after reset")
+        Timeout.timeout(5) { conn << socket.readpartial(65_536) until closed }
+
+        assert_equal "after reset", response
       ensure
         socket&.close
       end

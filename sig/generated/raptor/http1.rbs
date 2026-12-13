@@ -109,7 +109,7 @@ module Raptor
 
     # Advances an HTTP/1.x request parse from the state hash's buffered
     # bytes. A complete well-formed request returns with `:complete` set
-    # plus populated `:env` and `:body`, and records any bytes after it in
+    # plus `:env` and this batch's decoded `:body`, and records any bytes after it in
     # the parse data's `:pipelined`. Rejected input sets `:malformed`,
     # `:too_large`, or `:unsupported_encoding`; incomplete input returns
     # the state so the reactor can wait for more.
@@ -121,6 +121,11 @@ module Raptor
     #
     # @rbs (Hash[Symbol, untyped] data, Hash[String, untyped] env_template, Integer? max_body_size) -> Hash[Symbol, untyped]
     def self.parse: (Hash[Symbol, untyped] data, Hash[String, untyped] env_template, Integer? max_body_size) -> Hash[Symbol, untyped]
+
+    # Returns only the decoded bytes from this batch and resumable framing state.
+    #
+    # @rbs (Hash[Symbol, untyped] data, Integer? max_body_size) -> Hash[Symbol, untyped]
+    def self.receive_body: (Hash[Symbol, untyped] data, Integer? max_body_size) -> Hash[Symbol, untyped]
 
     @app: ^(Hash[String, untyped]) -> [ Integer, Hash[String, String | Array[String]], untyped ]
 
@@ -228,9 +233,7 @@ module Raptor
 
     private
 
-    # Reads pending bytes off `socket` into the thread-local read buffer,
-    # draining any additional SSL-buffered bytes so `pending` is empty on
-    # return.
+    # Reads a bounded batch, leaving SSL-buffered bytes for the next pass.
     #
     # @param socket [TCPSocket] the socket to read from
     # @return [String, nil] the populated thread-local buffer, or nil when no bytes are ready
@@ -288,7 +291,7 @@ module Raptor
     # @param id [Integer] unique connection identifier
     # @param env [Hash] partial env hash from the HTTP parser
     # @param parse_data [Hash] metadata from the parsing pass
-    # @param body [String, nil] decoded request body
+    # @param body [String, StringIO, Tempfile, nil] decoded request body
     # @param reactor [Reactor] the reactor managing the client connection
     # @param thread_pool [AtomicThreadPool] thread pool for application processing
     # @param request_count [Integer] number of requests handled on this connection
@@ -296,8 +299,8 @@ module Raptor
     # @param url_scheme [String] "http" or "https"
     # @return [void]
     #
-    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, Reactor reactor, AtomicThreadPool thread_pool, Integer request_count, String remote_addr, String url_scheme) -> void
-    def process_client: (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, Reactor reactor, AtomicThreadPool thread_pool, Integer request_count, String remote_addr, String url_scheme) -> void
+    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, Reactor reactor, AtomicThreadPool thread_pool, Integer request_count, String remote_addr, String url_scheme) -> void
+    def process_client: (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, Reactor reactor, AtomicThreadPool thread_pool, Integer request_count, String remote_addr, String url_scheme) -> void
 
     # Processes a single request, isolating fiber and thread locals as
     # configured, and returns whether the connection stays open for another
@@ -307,15 +310,15 @@ module Raptor
     # @param id [Integer] unique connection identifier
     # @param env [Hash] partial env hash from the HTTP parser
     # @param parse_data [Hash] metadata from the parsing pass
-    # @param body [String, nil] decoded request body
+    # @param body [String, StringIO, Tempfile, nil] decoded request body
     # @param reactor [Reactor] the reactor managing the client connection
     # @param request_count [Integer] number of requests handled on this connection
     # @param remote_addr [String] the client IP address
     # @param url_scheme [String] "http" or "https"
     # @return [Boolean] true if the connection should be kept alive
     #
-    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
-    def process_request: (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
+    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
+    def process_request: (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
 
     # Calls the Rack app and writes its response for one request.
     #
@@ -323,15 +326,15 @@ module Raptor
     # @param id [Integer] unique connection identifier
     # @param env [Hash] partial env hash from the HTTP parser
     # @param parse_data [Hash] metadata from the parsing pass
-    # @param body [String, nil] decoded request body
+    # @param body [String, StringIO, Tempfile, nil] decoded request body
     # @param reactor [Reactor] the reactor managing the client connection
     # @param request_count [Integer] number of requests handled on this connection
     # @param remote_addr [String] the client IP address
     # @param url_scheme [String] "http" or "https"
     # @return [Boolean] true if the connection should be kept alive
     #
-    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
-    def perform_request: (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
+    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
+    def perform_request: (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
 
     # Finishes the failed request, writes a fallback when output has not
     # started, and reports the original exception through `on_error` or re-raises.
@@ -379,25 +382,24 @@ module Raptor
     #
     # @param env [Hash] partial env hash from the HTTP parser
     # @param parse_data [Hash] metadata from the parsing pass, including content_length
-    # @param body [String, nil] decoded request body, or nil if no body
+    # @param body [String, StringIO, Tempfile, nil] decoded request body, or nil if no body
     # @param socket [TCPSocket] the client socket, used for hijack support
     # @param remote_addr [String] the client IP address
     # @param url_scheme [String] "http" or "https"
     # @return [Hash] fully populated Rack environment hash
     #
-    # @rbs (Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, TCPSocket socket, ?remote_addr: String, ?url_scheme: String) -> Hash[String, untyped]
-    def build_rack_env: (Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, TCPSocket socket, ?remote_addr: String, ?url_scheme: String) -> Hash[String, untyped]
+    # @rbs (Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, TCPSocket socket, ?remote_addr: String, ?url_scheme: String) -> Hash[String, untyped]
+    def build_rack_env: (Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, TCPSocket socket, ?remote_addr: String, ?url_scheme: String) -> Hash[String, untyped]
 
     # Builds the `rack.input` IO object for the request body. Returns an
     # in-memory StringIO for bodies up to the spool threshold, or a Tempfile
-    # for larger bodies. The complete body is already buffered at this point,
-    # so spooling does not bound peak receive memory.
+    # for larger bodies, or adopts the collector's completed receive buffer.
     #
-    # @param body [String, nil] decoded request body
+    # @param body [String, StringIO, Tempfile, nil] decoded request body
     # @return [IO] an IO-like object positioned at the start of the body
     #
-    # @rbs (String? body) -> IO
-    def build_rack_input: (String? body) -> IO
+    # @rbs ((String | StringIO | Tempfile)? body) -> (StringIO | Tempfile)
+    def build_rack_input: ((String | StringIO | Tempfile)? body) -> (StringIO | Tempfile)
 
     # Returns true when an upstream proxy signals that it terminated TLS for
     # this request via `X-Forwarded-Proto`, `X-Forwarded-Scheme`, or

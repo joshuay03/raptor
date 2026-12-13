@@ -209,7 +209,7 @@ module Raptor
 
     # Advances an HTTP/1.x request parse from the state hash's buffered
     # bytes. A complete well-formed request returns with `:complete` set
-    # plus populated `:env` and `:body`, and records any bytes after it in
+    # plus `:env` and this batch's decoded `:body`, and records any bytes after it in
     # the parse data's `:pipelined`. Rejected input sets `:malformed`,
     # `:too_large`, or `:unsupported_encoding`; incomplete input returns
     # the state so the reactor can wait for more.
@@ -221,6 +221,8 @@ module Raptor
     #
     # @rbs (Hash[Symbol, untyped] data, Hash[String, untyped] env_template, Integer? max_body_size) -> Hash[Symbol, untyped]
     def self.parse(data, env_template, max_body_size)
+      return receive_body(data, max_body_size) if data[:body_state]
+
       parser = HttpParser.new
       env = env_template.dup
       nread = begin
@@ -244,26 +246,9 @@ module Raptor
 
           if max_body_size && parser.content_length > max_body_size
             data.merge(env: env, body: nil, parse_data: parse_data, complete: true, too_large: true)
-          elsif parser.chunked?
-            decoded_body, chunked_state, consumed = HttpParser.decode_chunked(body_buffer, max_body_size)
-
-            case chunked_state
-            when :complete
-              env.delete(HTTP_TRANSFER_ENCODING)
-              parse_data[:pipelined] = pipelined_bytes(body_buffer, consumed)
-              data.merge(env: env, body: decoded_body, parse_data: parse_data, complete: true)
-            when :too_large
-              data.merge(env: env, body: nil, parse_data: parse_data, complete: true, too_large: true)
-            when :malformed
-              data.merge(env: env, body: nil, parse_data: parse_data, complete: true, malformed: true)
-            else
-              data.merge(env: env, parse_data: parse_data)
-            end
-          elsif parser.content_length > body_buffer.bytesize
-            data.merge(env: env, parse_data: parse_data)
           else
-            parse_data[:pipelined] = pipelined_bytes(body_buffer, parser.content_length)
-            data.merge(env: env, body: body_buffer.byteslice(0, parser.content_length), parse_data: parse_data, complete: true)
+            body_state = parser.chunked? ? [0, 0, 0, 0, 0] : parser.content_length
+            return receive_body(data.merge(buffer: body_buffer, env: env, parse_data: parse_data, body_state: body_state), max_body_size)
           end
         else
           parse_data[:pipelined] = pipelined_bytes(data[:buffer], nread)
@@ -273,6 +258,32 @@ module Raptor
         data.merge(env: env, parse_data: parse_data)
       end
       Ractor.make_shareable(message)
+    end
+
+    # Returns only the decoded bytes from this batch and resumable framing state.
+    #
+    # @rbs (Hash[Symbol, untyped] data, Integer? max_body_size) -> Hash[Symbol, untyped]
+    def self.receive_body(data, max_body_size)
+      buffer = data[:buffer]
+      state = data[:body_state]
+      if state.is_a?(Array)
+        body, status, consumed, state = HttpParser.decode_chunked(buffer, max_body_size, state)
+      else
+        consumed = [state, buffer.bytesize].min
+        body = buffer.byteslice(0, consumed)
+        state -= consumed
+        status = state.zero? ? :complete : :incomplete
+      end
+      result = data.merge(body: body, body_state: state, buffer: buffer.byteslice(consumed..-1) || "")
+      if status == :complete
+        env = data[:env].dup
+        env.delete(HTTP_TRANSFER_ENCODING)
+        result = result.merge(env: env, complete: true, buffer: "", parse_data: data[:parse_data].merge(pipelined: pipelined_bytes(buffer, consumed)))
+      elsif status != :incomplete
+        result = result.merge(complete: true, status => true)
+      end
+
+      Ractor.make_shareable(result)
     end
 
     # @rbs @app: ^(Hash[String, untyped]) -> [Integer, Hash[String, String | Array[String]], untyped]
@@ -420,53 +431,75 @@ module Raptor
     #
     # @rbs (Hash[Symbol, untyped] parsed_request, Reactor reactor, AtomicThreadPool thread_pool) -> void
     def handle_parsed_request(parsed_request, reactor, thread_pool)
+      handled = false
+      id = parsed_request[:id]
+      return unless reactor.socket_for(id)
+
       if parsed_request[:too_large]
+        reactor.discard_uploads(id)
         socket = reactor.remove(parsed_request[:id])
         reject_request(socket, 413) if socket
         return
       end
 
       if parsed_request[:malformed]
+        reactor.discard_uploads(id)
         socket = reactor.remove(parsed_request[:id])
         reject_request(socket, 400) if socket
         return
       end
 
       if parsed_request[:unsupported_encoding]
+        reactor.discard_uploads(id)
         socket = reactor.remove(parsed_request[:id])
         reject_request(socket, 501) if socket
         return
       end
 
       if parsed_request[:unsupported_version]
+        reactor.discard_uploads(id)
         socket = reactor.remove(parsed_request[:id])
         reject_request(socket, 505) if socket
         return
       end
 
+      upload = reactor.uploads_for(id)&.fetch(0)
+      return unless upload && upload.append(parsed_request[:body] || "")
+
+      parsed_request = parsed_request.merge(body: nil)
       if parsed_request[:complete]
         socket = reactor.remove(parsed_request[:id])
+        return unless socket
         request_count = (parsed_request[:request_count] || 0) + 1
         remote_addr = parsed_request[:remote_addr] || Server::DEFAULT_REMOTE_ADDR
         url_scheme = parsed_request[:url_scheme] || Server::HTTP_SCHEME
 
         thread_pool << proc do
-          process_client(
-            socket,
-            parsed_request[:id],
-            parsed_request[:env].dup,
-            parsed_request[:parse_data],
-            parsed_request[:body],
-            reactor,
-            thread_pool,
-            request_count,
-            remote_addr,
-            url_scheme
-          )
+          Thread.handle_interrupt(Exception => :never) do
+            input = upload.take
+            reactor.discard_uploads(id)
+            begin
+              if input
+                Thread.handle_interrupt(Exception => :immediate) do
+                  process_client(socket, id, parsed_request[:env].dup, parsed_request[:parse_data], input,
+                    reactor, thread_pool, request_count, remote_addr, url_scheme)
+                end
+              end
+            ensure
+              input.close! if input.respond_to?(:close!)
+            end
+          end
         end
       else
         parsed_request = send_continue_if_expected(parsed_request, reactor)
         reactor.update_state(parsed_request)
+      end
+      handled = true
+    ensure
+      unless handled
+        reactor.discard_uploads(id)
+        reactor.close_connection(id)
+        socket.close rescue nil if socket
       end
     end
 
@@ -578,9 +611,7 @@ module Raptor
 
     private
 
-    # Reads pending bytes off `socket` into the thread-local read buffer,
-    # draining any additional SSL-buffered bytes so `pending` is empty on
-    # return.
+    # Reads a bounded batch, leaving SSL-buffered bytes for the next pass.
     #
     # @param socket [TCPSocket] the socket to read from
     # @return [String, nil] the populated thread-local buffer, or nil when no bytes are ready
@@ -592,10 +623,6 @@ module Raptor
       result = socket.read_nonblock(READ_BUFFER_SIZE, buffer, exception: false)
       return if result == :wait_readable
       raise EOFError unless result
-
-      while socket.respond_to?(:pending) && socket.pending.positive?
-        buffer << socket.read_nonblock(socket.pending)
-      end
 
       buffer
     end
@@ -695,7 +722,7 @@ module Raptor
     # @param id [Integer] unique connection identifier
     # @param env [Hash] partial env hash from the HTTP parser
     # @param parse_data [Hash] metadata from the parsing pass
-    # @param body [String, nil] decoded request body
+    # @param body [String, StringIO, Tempfile, nil] decoded request body
     # @param reactor [Reactor] the reactor managing the client connection
     # @param thread_pool [AtomicThreadPool] thread pool for application processing
     # @param request_count [Integer] number of requests handled on this connection
@@ -703,7 +730,7 @@ module Raptor
     # @param url_scheme [String] "http" or "https"
     # @return [void]
     #
-    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, Reactor reactor, AtomicThreadPool thread_pool, Integer request_count, String remote_addr, String url_scheme) -> void
+    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, Reactor reactor, AtomicThreadPool thread_pool, Integer request_count, String remote_addr, String url_scheme) -> void
     def process_client(socket, id, env, parse_data, body, reactor, thread_pool, request_count, remote_addr, url_scheme)
       keep_alive = process_request(socket, id, env, parse_data, body, reactor, request_count, remote_addr, url_scheme)
       eager_keepalive(socket, id, reactor, thread_pool, request_count, remote_addr, url_scheme, pipelined: parse_data[:pipelined]) if keep_alive
@@ -717,14 +744,14 @@ module Raptor
     # @param id [Integer] unique connection identifier
     # @param env [Hash] partial env hash from the HTTP parser
     # @param parse_data [Hash] metadata from the parsing pass
-    # @param body [String, nil] decoded request body
+    # @param body [String, StringIO, Tempfile, nil] decoded request body
     # @param reactor [Reactor] the reactor managing the client connection
     # @param request_count [Integer] number of requests handled on this connection
     # @param remote_addr [String] the client IP address
     # @param url_scheme [String] "http" or "https"
     # @return [Boolean] true if the connection should be kept alive
     #
-    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
+    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
     def process_request(socket, id, env, parse_data, body, reactor, request_count, remote_addr, url_scheme)
       if @clean_fiber_locals
         Fiber.new { perform_request(socket, id, env, parse_data, body, reactor, request_count, remote_addr, url_scheme) }.resume
@@ -741,14 +768,14 @@ module Raptor
     # @param id [Integer] unique connection identifier
     # @param env [Hash] partial env hash from the HTTP parser
     # @param parse_data [Hash] metadata from the parsing pass
-    # @param body [String, nil] decoded request body
+    # @param body [String, StringIO, Tempfile, nil] decoded request body
     # @param reactor [Reactor] the reactor managing the client connection
     # @param request_count [Integer] number of requests handled on this connection
     # @param remote_addr [String] the client IP address
     # @param url_scheme [String] "http" or "https"
     # @return [Boolean] true if the connection should be kept alive
     #
-    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
+    # @rbs (TCPSocket socket, Integer id, Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, Reactor reactor, Integer request_count, String remote_addr, String url_scheme) -> bool
     def perform_request(socket, id, env, parse_data, body, reactor, request_count, remote_addr, url_scheme)
       rack_env = nil
       status = nil
@@ -759,7 +786,9 @@ module Raptor
       response_started = false
 
       begin
-        rack_env = build_rack_env(env, parse_data, body, socket, remote_addr: remote_addr, url_scheme: url_scheme)
+        Thread.handle_interrupt(Exception => :never) do
+          rack_env = build_rack_env(env, parse_data, body, socket, remote_addr: remote_addr, url_scheme: url_scheme)
+        end
         status, headers, body = @app.call(rack_env)
 
         if rack_env[RACK_HIJACKED]
@@ -822,7 +851,7 @@ module Raptor
         hijacked ||= rack_env && rack_env[RACK_HIJACKED]
         handle_app_error(socket, rack_env, status, headers, error, response_started: response_started, hijacked: hijacked)
       ensure
-        rack_input = rack_env && rack_env[Rack::RACK_INPUT]
+        rack_input = (rack_env || env)[Rack::RACK_INPUT]
         rack_input.close! rescue nil if rack_input.respond_to?(:close!)
 
         unless hijacked || keep_alive || detached
@@ -887,6 +916,7 @@ module Raptor
       continued = expects_100_continue?(env)
       socket_write(socket, CONTINUE_RESPONSE) rescue nil if continued
 
+      reactor.register_uploads(id)
       reactor.persist(socket, id, request_count, remote_addr: remote_addr, url_scheme: url_scheme)
       state = {
         id: id,
@@ -918,13 +948,13 @@ module Raptor
     #
     # @param env [Hash] partial env hash from the HTTP parser
     # @param parse_data [Hash] metadata from the parsing pass, including content_length
-    # @param body [String, nil] decoded request body, or nil if no body
+    # @param body [String, StringIO, Tempfile, nil] decoded request body, or nil if no body
     # @param socket [TCPSocket] the client socket, used for hijack support
     # @param remote_addr [String] the client IP address
     # @param url_scheme [String] "http" or "https"
     # @return [Hash] fully populated Rack environment hash
     #
-    # @rbs (Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, String? body, TCPSocket socket, ?remote_addr: String, ?url_scheme: String) -> Hash[String, untyped]
+    # @rbs (Hash[String, untyped] env, Hash[Symbol, untyped] parse_data, (String | StringIO | Tempfile)? body, TCPSocket socket, ?remote_addr: String, ?url_scheme: String) -> Hash[String, untyped]
     def build_rack_env(env, parse_data, body, socket, remote_addr: Server::DEFAULT_REMOTE_ADDR, url_scheme: Server::HTTP_SCHEME)
       env[Rack::RACK_INPUT] = build_rack_input(body)
       env[Rack::RACK_ERRORS] = $stderr
@@ -958,19 +988,25 @@ module Raptor
 
     # Builds the `rack.input` IO object for the request body. Returns an
     # in-memory StringIO for bodies up to the spool threshold, or a Tempfile
-    # for larger bodies. The complete body is already buffered at this point,
-    # so spooling does not bound peak receive memory.
+    # for larger bodies, or adopts the collector's completed receive buffer.
     #
-    # @param body [String, nil] decoded request body
+    # @param body [String, StringIO, Tempfile, nil] decoded request body
     # @return [IO] an IO-like object positioned at the start of the body
     #
-    # @rbs (String? body) -> IO
+    # @rbs ((String | StringIO | Tempfile)? body) -> (StringIO | Tempfile)
     def build_rack_input(body)
+      return body if body.is_a?(StringIO) || body.is_a?(Tempfile)
+
       if body && @body_spool_threshold && body.bytesize > @body_spool_threshold
         tempfile = Tempfile.new("raptor-body")
-        tempfile.binmode
-        tempfile.write(body)
-        tempfile.rewind
+        begin
+          tempfile.binmode
+          tempfile.write(body)
+          tempfile.rewind
+        rescue Exception
+          tempfile.close!
+          raise
+        end
         tempfile
       else
         (body ? StringIO.new(body) : StringIO.new).set_encoding(Encoding::ASCII_8BIT)

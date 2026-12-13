@@ -954,95 +954,106 @@ static int valid_trailer_line(const char *p, const char *end) {
   return 1;
 }
 
+// Resumable decoding releases payload bytes even in the middle of a chunk.
+static VALUE parser_decode_chunked_partial(VALUE buffer, VALUE max_size, VALUE resume) {
+  Check_Type(resume, T_ARRAY);
+  size_t offset = 0, len = (size_t)RSTRING_LEN(buffer);
+  const char *buf = RSTRING_PTR(buffer);
+  size_t remaining = NUM2SIZET(rb_ary_entry(resume, 0));
+  int phase = NUM2INT(rb_ary_entry(resume, 1));
+  size_t total = NUM2SIZET(rb_ary_entry(resume, 2));
+  size_t overhead = NUM2SIZET(rb_ary_entry(resume, 3));
+  size_t trailers = NUM2SIZET(rb_ary_entry(resume, 4));
+  VALUE decoded = rb_str_buf_new((long)len);
+  ID status = id_incomplete;
+
+  while (offset < len) {
+    if (phase == 1) {
+      size_t count = remaining < len - offset ? remaining : len - offset;
+      rb_str_cat(decoded, buf + offset, (long)count);
+      offset += count;
+      remaining -= count;
+      if (remaining) break;
+      phase = 2;
+    } else if (phase == 2) {
+      if (buf[offset] != '\r' || (len - offset > 1 && buf[offset + 1] != '\n')) {
+        status = id_malformed;
+        break;
+      }
+      if (len - offset < 2) break;
+      offset += 2;
+      phase = 0;
+    } else {
+      int malformed = 0;
+      const char *crlf = find_crlf(buf + offset, len - offset, &malformed);
+      size_t bytes = crlf ? (size_t)(crlf - buf - offset) + 2 : len - offset;
+      if (malformed || bytes > MAX_CHUNK_OVERHEAD || (phase == 3 && trailers + bytes > MAX_CHUNK_OVERHEAD)) {
+        status = id_malformed;
+        break;
+      }
+      if (!crlf) break;
+      if (phase == 3) {
+        trailers += bytes;
+        if (bytes == 2) {
+          offset += 2;
+          status = id_complete;
+          break;
+        }
+        if (!valid_trailer_line(buf + offset, crlf)) {
+          status = id_malformed;
+          break;
+        }
+      } else {
+        const char *p = buf + offset;
+        uint64_t size = 0;
+        size_t digits = 0;
+        while (p + digits < crlf) {
+          unsigned char c = p[digits];
+          uint64_t digit;
+          if (c >= '0' && c <= '9') digit = c - '0';
+          else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+          else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+          else break;
+          if (size > (UINT64_MAX >> 4)) { status = id_malformed; break; }
+          size = (size << 4) | digit;
+          digits++;
+        }
+        if (status == id_malformed || !digits || !valid_chunk_extensions(p + digits, crlf) || size > SIZE_MAX / 2 || total > SIZE_MAX - size) {
+          status = id_malformed;
+          break;
+        }
+        if (!size) {
+          phase = 3;
+          trailers = bytes;
+        } else {
+          total += (size_t)size;
+          if (!NIL_P(max_size) && total > NUM2SIZET(max_size)) { status = id_too_large; break; }
+          overhead += bytes + 2;
+          if (overhead > total + MAX_CHUNK_OVERHEAD) { status = id_malformed; break; }
+          remaining = (size_t)size;
+          phase = 1;
+        }
+      }
+      offset += bytes;
+    }
+  }
+  VALUE next = rb_ary_new_from_args(5, SIZET2NUM(remaining), INT2NUM(phase), SIZET2NUM(total), SIZET2NUM(overhead), SIZET2NUM(trailers));
+  return rb_ary_new_from_args(4, decoded, ID2SYM(status), SIZET2NUM(offset), next);
+}
+
 // Decodes a chunked body into [decoded, state], appending the number of bytes
 // the body consumed when state is :complete so the caller can find any
 // pipelined request that follows it.
 static VALUE parser_decode_chunked(int argc, VALUE *argv, VALUE self) {
-  VALUE buffer, max_size;
-  rb_scan_args(argc, argv, "11", &buffer, &max_size);
+  VALUE buffer, max_size, resume;
+  rb_scan_args(argc, argv, "12", &buffer, &max_size, &resume);
   Check_Type(buffer, T_STRING);
+  if (!NIL_P(resume)) return parser_decode_chunked_partial(buffer, max_size, resume);
 
-  const char *buf = RSTRING_PTR(buffer);
-  size_t len = (size_t)RSTRING_LEN(buffer);
-  size_t offset = 0;
-  size_t overhead = 0;
-  int has_max = !NIL_P(max_size);
-  size_t max_bytes = has_max ? NUM2SIZET(max_size) : 0;
-
-  VALUE decoded = rb_str_buf_new((long)len);
-
-  while (offset < len) {
-    int malformed = 0;
-    const char *crlf = find_crlf(buf + offset, len - offset, &malformed);
-    size_t line_bytes = crlf ? (size_t)(crlf - (buf + offset)) + 2 : len - offset;
-    if (malformed || line_bytes > MAX_CHUNK_OVERHEAD)
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-    if (!crlf) return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
-
-    size_t line_len = (size_t)(crlf - (buf + offset));
-    size_t size_len = 0;
-    uint64_t chunk_size = 0;
-    while (size_len < line_len) {
-      char c = buf[offset + size_len];
-      uint64_t digit;
-      if (c >= '0' && c <= '9') digit = (uint64_t)(c - '0');
-      else if (c >= 'a' && c <= 'f') digit = (uint64_t)(c - 'a' + 10);
-      else if (c >= 'A' && c <= 'F') digit = (uint64_t)(c - 'A' + 10);
-      else break;
-      if (chunk_size > (UINT64_MAX >> 4)) return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-      chunk_size = (chunk_size << 4) | digit;
-      size_len++;
-    }
-    if (size_len == 0 || !valid_chunk_extensions(buf + offset + size_len, crlf))
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-    if (chunk_size > (uint64_t)(SIZE_MAX / 2)) return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-
-    size_t crlf_offset = offset + line_len;
-
-    if (chunk_size == 0) {
-      size_t trailer_offset = crlf_offset + 2;
-      while (1) {
-        if (trailer_offset >= len) return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
-        const char *tcrlf = find_crlf(buf + trailer_offset, len - trailer_offset, &malformed);
-        size_t terminal_bytes = tcrlf ? (size_t)(tcrlf - (buf + offset)) + 2 : len - offset;
-        if (malformed || terminal_bytes > MAX_CHUNK_OVERHEAD)
-          return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-        if (!tcrlf) return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
-        if (tcrlf == buf + trailer_offset) return rb_ary_new_from_args(3, decoded, ID2SYM(id_complete), SIZET2NUM(trailer_offset + 2));
-        if (!valid_trailer_line(buf + trailer_offset, tcrlf))
-          return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-        trailer_offset = (size_t)(tcrlf - buf) + 2;
-      }
-    }
-
-    size_t decoded_len = (size_t)RSTRING_LEN(decoded);
-    if (has_max && (decoded_len + (size_t)chunk_size) > max_bytes) {
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_too_large));
-    }
-
-    overhead += line_len + 4;
-    if (overhead > (decoded_len + (size_t)chunk_size + MAX_CHUNK_OVERHEAD)) {
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-    }
-
-    size_t data_offset = crlf_offset + 2;
-    size_t available = len > data_offset ? len - data_offset : 0;
-    size_t bytes_to_copy = (size_t)chunk_size < available ? (size_t)chunk_size : available;
-    rb_str_cat(decoded, buf + data_offset, (long)bytes_to_copy);
-
-    if (available <= (size_t)chunk_size)
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
-    if (buf[data_offset + (size_t)chunk_size] != '\r')
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-    if (available == (size_t)chunk_size + 1)
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
-    if (buf[data_offset + (size_t)chunk_size + 1] != '\n')
-      return rb_ary_new_from_args(2, decoded, ID2SYM(id_malformed));
-
-    offset = data_offset + (size_t)chunk_size + 2;
-  }
-
-  return rb_ary_new_from_args(2, decoded, ID2SYM(id_incomplete));
+  resume = rb_ary_new_from_args(5, INT2FIX(0), INT2FIX(0), INT2FIX(0), INT2FIX(0), INT2FIX(0));
+  VALUE result = parser_decode_chunked_partial(buffer, max_size, resume);
+  rb_ary_resize(result, rb_ary_entry(result, 1) == ID2SYM(id_complete) ? 3 : 2);
+  return result;
 }
 
 // One bit per byte value. Header names reject C0 controls, space, DEL and

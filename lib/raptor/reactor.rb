@@ -17,6 +17,7 @@ require_relative "http1"
 require_relative "http2"
 require_relative "log"
 require_relative "raptor_http2"
+require_relative "upload"
 
 module Raptor
   # Multiplexes client connections, manages connection deadlines, feeds
@@ -197,6 +198,10 @@ module Raptor
     # @rbs @id_to_http2_drain_stream: Hash[Integer, Integer]
     # @rbs @id_to_http2_keepalive: Hash[Integer, Hash[Symbol, untyped]]
     # @rbs @id_to_io: Hash[Integer, ConnectionIO]
+    # @rbs @uploads: Hash[Integer, Uploads]?
+    # @rbs @uploads_owner: Atom
+    # @rbs @uploads_available: AtomicConditionVariable
+    # @rbs @body_spool_threshold: Integer?
     # @rbs @detached_budget: DetachedBody::Budget
     # @rbs @detached_count: Atom
     # @rbs @detached_drained: AtomicConditionVariable
@@ -250,6 +255,10 @@ module Raptor
       @id_to_http2_drain_stream = {}
       @id_to_http2_keepalive = {}
       @id_to_io = {}
+      @uploads = {}
+      @uploads_owner = Atom.new(nil)
+      @uploads_available = AtomicConditionVariable.new
+      @body_spool_threshold = connection_options[:body_spool_threshold]
       @detached_budget = DetachedBody::Budget.new(DETACHED_WORKER_BUFFER_SIZE)
       @detached_count = Atom.new(0)
       @detached_drained = AtomicConditionVariable.new
@@ -307,6 +316,12 @@ module Raptor
         @id_to_flow_control.each_value(&:close)
         @id_to_socket.each_value { |socket| socket.close rescue nil }
         @id_to_socket.clear
+        uploads = with_uploads do
+          current = @uploads
+          @uploads = nil
+          current
+        end
+        uploads&.each_value(&:cancel)
         @socket_to_state.clear
         @id_to_timeout.clear
         @id_to_writer.clear
@@ -339,6 +354,7 @@ module Raptor
     # @rbs (Hash[Symbol, untyped] state) -> void
     def add(state)
       socket = state.delete(:socket)
+      register_uploads(state[:id])
       @id_to_socket[state[:id]] = socket
       @socket_to_state[socket] = state
 
@@ -414,6 +430,25 @@ module Raptor
     # @rbs (Integer id) -> TCPSocket?
     def socket_for(id)
       @id_to_socket[id]
+    end
+
+    # @rbs (Integer id) -> Uploads?
+    def uploads_for(id)
+      with_uploads { @uploads&.[](id) }
+    end
+
+    # @rbs (Integer id) -> void
+    def discard_uploads(id)
+      Thread.handle_interrupt(Exception => :never) do
+        uploads = with_uploads { @uploads&.delete(id) }
+        uploads&.cancel
+      end
+    end
+
+    # @rbs (Integer id) -> void
+    def register_uploads(id)
+      discard_uploads(id)
+      with_uploads { @uploads[id] = Uploads.new(@body_spool_threshold) if @uploads }
     end
 
     # Returns the HTTP/2 frame writer registered by {attach_http2} for a
@@ -529,12 +564,13 @@ module Raptor
     # @param stream_id [Integer] the HTTP/2 stream identifier
     # @param body [DetachedBody] the response body
     # @param finished [Proc] called with the close reason
+    # @param input [StringIO, Tempfile, nil] request input owned until the response finishes
     # @return [Boolean] whether the body was attached
     #
-    # @rbs (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished) -> bool
-    def attach_http2_body(id, stream_id, body, finished)
+    # @rbs (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished, ?input: (StringIO | Tempfile)?) -> bool
+    def attach_http2_body(id, stream_id, body, finished, input: nil)
       attached = AtomicBoolean.new(false)
-      @io_queue << [:attach_http2, id, stream_id, body, attached, finished]
+      @io_queue << [:attach_http2, id, stream_id, body, attached, finished, input]
       wakeup rescue nil
       @io_applied.wait { attached.true? }
       return false if body.closed?
@@ -616,6 +652,7 @@ module Raptor
     #
     # @rbs (id: Integer, socket: TCPSocket, state: Hash[Symbol, untyped], writer: Http2::Writer, flow_control: Http2::FlowControl, ping_frame: String, ping_payload: String) -> void
     def attach_http2(id:, socket:, state:, writer:, flow_control:, ping_frame:, ping_payload:)
+      register_uploads(id)
       @id_to_socket[id] = socket
       @socket_to_state[socket] = state
       @id_to_writer[id] = writer
@@ -699,6 +736,22 @@ module Raptor
 
     private
 
+    # Serializes registry access without holding the lease during disk I/O.
+    #
+    # @rbs () { () -> untyped } -> untyped
+    def with_uploads
+      Thread.handle_interrupt(Exception => :never) do
+        owner = Thread.current
+        @uploads_available.wait { @uploads_owner.swap { |current| current || owner }.equal?(owner) }
+        begin
+          yield
+        ensure
+          @uploads_owner.swap { nil }
+          @uploads_available.broadcast
+        end
+      end
+    end
+
     # Wakes the event loop, including work queued before it starts waiting.
     #
     # @rbs () -> void
@@ -748,7 +801,7 @@ module Raptor
     def drain_io_queue
       connections = {}
       while (operation = @io_queue.pop)
-        type, id, value, body, attached, finished, state = operation
+        type, id, value, body, attached, finished, context = operation
         case type
         when :write
           queue_output(@id_to_io[id], value)
@@ -757,7 +810,7 @@ module Raptor
           close_after_writes(id)
         when :attach_http2
           begin
-            attach_http2_detached_body(id, value, body, finished)
+            attach_http2_detached_body(id, value, body, finished, input: context)
           ensure
             attached.make_true
             @io_applied.broadcast
@@ -765,7 +818,7 @@ module Raptor
           connections[id] = true
         when :attach_http1
           begin
-            attach_http1_detached_body(value, id, body, state, finished)
+            attach_http1_detached_body(value, id, body, context, finished)
           ensure
             attached.make_true
             @io_applied.broadcast
@@ -889,6 +942,7 @@ module Raptor
           persisted: true
         }
         unless io.input.empty?
+          register_uploads(id)
           state[:buffer] = io.input
           @socket_to_state[socket] = state
           @http1_ractor_pool << Ractor.make_shareable(state)
@@ -927,12 +981,17 @@ module Raptor
     # @param stream_id [Integer] the HTTP/2 stream identifier
     # @param body [DetachedBody] the response body
     # @param finished [Proc] called with the close reason
+    # @param input [StringIO, Tempfile, nil] request input owned until the response finishes
     # @return [void]
     #
-    # @rbs (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished) -> void
-    def attach_http2_detached_body(id, stream_id, body, finished)
+    # @rbs (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished, input: (StringIO | Tempfile)?) -> void
+    def attach_http2_detached_body(id, stream_id, body, finished, input:)
       io = @id_to_io[id]
-      dispatch = proc { |callback| @thread_pool << callback }
+      dispatch = proc do |callback|
+        # Shutdown may drop queued application callbacks after the drain deadline.
+        input.close! if input.respond_to?(:close!)
+        @thread_pool << callback
+      end
       unless io
         body.attach([], proc {}, dispatch, finished)
         body.finish(:connection_closed)
@@ -1294,8 +1353,13 @@ module Raptor
         io = @id_to_io[state[:id]]
         io.reading = true
         update_interests(state[:id], io)
+      elsif socket.respond_to?(:pending) && socket.pending.positive?
+        @ready << [socket, IO::READABLE]
       else
         wait_for_io(socket, IO::READABLE)
+      end
+      if state[:protocol] == :http2 && socket.respond_to?(:pending) && socket.pending.positive?
+        @ready << [socket, IO::READABLE]
       end
 
       now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -1504,13 +1568,12 @@ module Raptor
       buffer = state[:buffer] ? state[:buffer].dup : String.new
       buffer << data
 
-      while socket.respond_to?(:pending) && socket.pending.positive?
-        buffer << socket.read_nonblock(socket.pending)
-      end
-
       state = state.frozen? ? state.merge(buffer: buffer) : state.merge!(buffer: buffer)
       pool = state[:protocol] == :http2 ? @http2_ractor_pool : @http1_ractor_pool
       pool << Ractor.make_shareable(state)
+    rescue
+      cleanup(socket)
+      raise
     end
 
     # Cleans up a client connection by removing it from tracking and closing the socket.
@@ -1521,6 +1584,9 @@ module Raptor
     # @rbs (TCPSocket socket) -> void
     def cleanup(socket)
       state = @socket_to_state.delete(socket)
+      return unless state
+
+      discard_uploads(state[:id])
       io = @id_to_io.delete(state[:id])
       deregister(socket)
       @id_to_socket.delete(state[:id])

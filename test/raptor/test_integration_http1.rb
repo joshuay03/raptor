@@ -2,6 +2,8 @@
 
 require "test_helper"
 
+require "digest"
+
 module Raptor
   class TestIntegrationHttp1 < IntegrationTestCase
     parallelize_me!
@@ -340,6 +342,101 @@ module Raptor
 
         assert_match(/200 OK/, response)
         assert_match(/hello world/, response)
+      end
+    end
+
+    def test_fragmented_uploads_preserve_content_and_rewind_at_spool_boundary
+      @options[:connection] = @options[:connection].merge(body_spool_threshold: 65_536)
+      @options[:app] = proc do |env|
+        input = env[Rack::RACK_INPUT]
+        value = input.read
+        input.rewind
+        [200, {}, ["#{input.class}|#{value.bytesize}|#{input.read == value}|#{Digest::SHA256.hexdigest(value)}|#{env['CONTENT_LENGTH']}"]]
+      end
+
+      with_server do |uri|
+        socket = nil
+        [65_535, 65_536, 65_537, 524_288].each do |size|
+          body = ("0123456789abcdefghijklmnopqrstuvwxyz" * (size / 36 + 1)).byteslice(0, size)
+          [false, true].each do |chunked|
+            socket = TCPSocket.new(uri.host, uri.port)
+            framing = chunked ? "Transfer-Encoding: chunked" : "Content-Length: #{size}"
+            socket.write("POST / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n#{framing}\r\n\r\n")
+            "#{size.to_s(16)};name=value\r\n".each_byte { |byte| socket.write(byte.chr) } if chunked
+            remaining = size
+            while remaining.positive?
+              length = [remaining, 4093].min
+              socket.write(body.byteslice(size - remaining, length))
+              remaining -= length
+            end
+            "\r\n0\r\nChecksum: ignored\r\n\r\n".each_byte { |byte| socket.write(byte.chr) } if chunked
+            response = Timeout.timeout(5) { socket.read }
+            expected_class = size > 65_536 ? "Tempfile" : "StringIO"
+
+            assert_match(/200 OK/, response)
+            assert_equal "#{expected_class}|#{size}|true|#{Digest::SHA256.hexdigest(body)}|#{chunked ? '' : size}", response.split("\r\n\r\n", 2).last
+            socket.close
+          end
+        end
+      ensure
+        socket&.close
+      end
+    end
+
+    def test_unfinished_upload_spools_before_completion_and_disconnect_removes_it
+      @options[:connection] = @options[:connection].merge(body_spool_threshold: 4096)
+      marker = "raptor-upload-#{Process.pid}-#{object_id}"
+
+      with_server do |uri|
+        socket = nil
+        [false, true].each do |chunked|
+          socket = TCPSocket.new(uri.host, uri.port)
+          framing = chunked ? "Transfer-Encoding: chunked" : "Content-Length: 1048576"
+          socket.write("POST / HTTP/1.1\r\nHost: localhost\r\n#{framing}\r\n\r\n")
+          socket.write("100000\r\n") if chunked
+          socket.write(marker + "x" * 131_072)
+          path = wait_until do
+            Dir.glob(File.join(Dir.tmpdir, "raptor-body*")).find do |candidate|
+              File.open(candidate, "rb") { |file| file.read(marker.bytesize) == marker } rescue false
+            end
+          end
+
+          assert_operator File.size(path), :>=, 65_536
+          refute socket.wait_readable(0)
+          socket.close
+          wait_until { !File.exist?(path) }
+          refute File.exist?(path)
+        end
+      ensure
+        socket&.close
+      end
+    end
+
+    def test_rejected_chunked_uploads_remove_spooled_bodies
+      @options[:connection] = @options[:connection].merge(body_spool_threshold: 4096, max_body_size: 262_144, chunk_data_timeout: 1)
+      marker = "raptor-rejected-upload-#{Process.pid}-#{object_id}"
+
+      with_server do |uri|
+        socket = nil
+        [["invalid\r\n", 400], ["40001\r\n", 413], [nil, 408]].each do |ending, status|
+          socket = TCPSocket.new(uri.host, uri.port)
+          bytes = marker + "x" * 131_072
+          socket.write("POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n#{bytes.bytesize.to_s(16)}\r\n#{bytes}\r\n")
+          path = wait_until do
+            Dir.glob(File.join(Dir.tmpdir, "raptor-body*")).find do |candidate|
+              File.open(candidate, "rb") { |file| file.read(marker.bytesize) == marker } rescue false
+            end
+          end
+          socket.write(ending) if ending
+          response = Timeout.timeout(5) { socket.read }
+
+          assert_match(/HTTP\/1.1 #{status}/, response)
+          wait_until { !File.exist?(path) }
+          refute File.exist?(path)
+          socket.close
+        end
+      ensure
+        socket&.close
       end
     end
 

@@ -66,7 +66,7 @@ module Raptor
 
       accepted = Http2.process_frames(initial.merge(buffer: parser.build_frame(:data, Http2::FLAG_END_STREAM, 1, "dy")))
 
-      assert_equal "body", accepted[:completed_requests].first[:body]
+      assert_equal "body", initial[:body_deltas][1] + accepted[:completed_requests].first[:body]
 
       rejected = Http2.process_frames(initial.merge(buffer: parser.build_frame(:data, 0, 1, "dy!")))
 

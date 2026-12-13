@@ -87,10 +87,11 @@ module Raptor
       # @param stream_id [Integer] the HTTP/2 stream identifier
       # @param body [DetachedBody] the response body
       # @param finished [Proc] called with the close reason
+      # @param input [StringIO, Tempfile] request input owned until the response finishes
       # @return [Boolean] whether the reactor accepted the body
       #
-      # @rbs (Integer stream_id, DetachedBody body, ^(Symbol) -> void finished) -> bool
-      def attach_body: (Integer stream_id, DetachedBody body, ^(Symbol) -> void finished) -> bool
+      # @rbs (Integer stream_id, DetachedBody body, ^(Symbol) -> void finished, input: StringIO | Tempfile) -> bool
+      def attach_body: (Integer stream_id, DetachedBody body, ^(Symbol) -> void finished, input: StringIO | Tempfile) -> bool
     end
 
     # Coordinates outbound flow control and stream cancellation without
@@ -504,12 +505,12 @@ module Raptor
     # @param flow_control [FlowControl] per-connection outbound flow controller
     # @param stream_id [Integer] the HTTP/2 stream identifier
     # @param headers [Array<Array(String, String)>] request headers
-    # @param body [String] request body
+    # @param body [String, StringIO, Tempfile] request body
     # @param remote_addr [String] the client IP address
     # @return [void]
     #
-    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[String, String]] headers, String body, remote_addr: String) -> void
-    def dispatch_stream_request: (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[ String, String ]] headers, String body, remote_addr: String) -> void
+    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[String, String]] headers, String | StringIO | Tempfile body, remote_addr: String) -> void
+    def dispatch_stream_request: (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[ String, String ]] headers, String | StringIO | Tempfile body, remote_addr: String) -> void
 
     # Calls the Rack app and writes its response for one stream.
     #
@@ -518,12 +519,12 @@ module Raptor
     # @param flow_control [FlowControl] per-connection outbound flow controller
     # @param stream_id [Integer] the HTTP/2 stream identifier
     # @param headers [Array<Array(String, String)>] request headers
-    # @param body [String] request body
+    # @param body [String, StringIO, Tempfile] request body
     # @param remote_addr [String] the client IP address
     # @return [void]
     #
-    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[String, String]] headers, String body, remote_addr: String) -> void
-    def perform_stream_request: (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[ String, String ]] headers, String body, remote_addr: String) -> void
+    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[String, String]] headers, String | StringIO | Tempfile body, remote_addr: String) -> void
+    def perform_stream_request: (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Array[[ String, String ]] headers, String | StringIO | Tempfile body, remote_addr: String) -> void
 
     # Starts a detached HTTP/2 response after writing its response headers.
     #
@@ -535,11 +536,12 @@ module Raptor
     # @param headers [Hash] response headers from the Rack application
     # @param body [DetachedBody] the response body
     # @param finished [Proc] called with the close reason
+    # @param input [StringIO, Tempfile] request input owned until the response finishes
     # @yield once the response headers are queued
     # @return [void]
     #
-    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Integer status, Hash[String, String | Array[String]] headers, DetachedBody body, ^(Symbol) -> void finished) { () -> void } -> void
-    def write_detached_response: (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Integer status, Hash[String, String | Array[String]] headers, DetachedBody body, ^(Symbol) -> void finished) { () -> void } -> void
+    # @rbs (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Integer status, Hash[String, String | Array[String]] headers, DetachedBody body, ^(Symbol) -> void finished, input: StringIO | Tempfile) { () -> void } -> void
+    def write_detached_response: (TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, Integer status, Hash[String, String | Array[String]] headers, DetachedBody body, ^(Symbol) -> void finished, input: StringIO | Tempfile) { () -> void } -> void
 
     # Writes a Rack response as HTTP/2 frames to the socket, partitioning
     # DATA frames through `flow_control` to fit within the peer's windows.
@@ -595,7 +597,7 @@ module Raptor
     # Builds a Rack environment hash from HTTP/2 headers and body.
     #
     # @param headers [Array<Array(String, String)>] HTTP/2 header pairs
-    # @param body [String] the request body
+    # @param body [String, StringIO, Tempfile] the request body
     # @param socket [TCPSocket, OpenSSL::SSL::SSLSocket] the connection socket
     # @param writer [Writer] frame writer for the connection
     # @param flow_control [FlowControl] per-connection outbound flow controller
@@ -603,8 +605,8 @@ module Raptor
     # @param remote_addr [String] the client IP address
     # @return [Hash] fully populated Rack environment hash
     #
-    # @rbs (Array[[String, String]] headers, String body, TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, remote_addr: String) -> Hash[String, untyped]
-    def build_rack_env: (Array[[ String, String ]] headers, String body, TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, remote_addr: String) -> Hash[String, untyped]
+    # @rbs (Array[[String, String]] headers, String | StringIO | Tempfile body, TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, remote_addr: String) -> Hash[String, untyped]
+    def build_rack_env: (Array[[ String, String ]] headers, String | StringIO | Tempfile body, TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, remote_addr: String) -> Hash[String, untyped]
 
     # Populates SERVER_NAME from the HTTP_HOST header.
     #

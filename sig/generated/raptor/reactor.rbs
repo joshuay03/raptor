@@ -129,19 +129,23 @@ module Raptor
       def empty?: () -> bool
     end
 
-    @io_queue: AtomicQueue
-
-    @queue: Queue[TCPSocket]
-
-    @ready: Array[[ TCPSocket, Integer ]]
-
-    @waiters: Hash[TCPSocket, [ Fiber, Integer ]]
-
-    @wakeup: Fiber?
+    @http2_keepalive_timeout: Integer
 
     @selector: untyped
 
-    @http2_keepalive_timeout: Integer
+    @wakeup: Fiber?
+
+    @waiters: Hash[TCPSocket, [ Fiber, Integer ]]
+
+    @ready: Array[[ TCPSocket, Integer ]]
+
+    @queue: Queue[TCPSocket]
+
+    @io_queue: AtomicQueue
+
+    @io_applied: AtomicConditionVariable
+
+    @thread: Thread?
 
     @http2_keepalive_interval: Integer
 
@@ -161,35 +165,39 @@ module Raptor
 
     @http1: Http1
 
-    @io_applied: AtomicConditionVariable
-
-    @timeouts: RedBlackTree[TimeoutClient]
-
-    @id_to_socket: Hash[Integer, TCPSocket]
-
-    @socket_to_state: Hash[TCPSocket, Hash[Symbol, untyped]]
-
-    @id_to_timeout: Hash[Integer, TimeoutClient]
-
-    @id_to_writer: Hash[Integer, Http2::Writer]
-
-    @id_to_flow_control: Hash[Integer, Http2::FlowControl]
-
-    @id_to_http2_last_stream: Hash[Integer, Integer]
-
-    @id_to_http2_drain_stream: Hash[Integer, Integer]
-
-    @id_to_http2_keepalive: Hash[Integer, Hash[Symbol, untyped]]
-
-    @id_to_io: Hash[Integer, ConnectionIO]
-
-    @detached_budget: DetachedBody::Budget
+    @detached_drained: AtomicConditionVariable
 
     @detached_count: Atom
 
-    @detached_drained: AtomicConditionVariable
+    @detached_budget: DetachedBody::Budget
 
-    @thread: Thread?
+    @body_spool_threshold: Integer?
+
+    @uploads_available: AtomicConditionVariable
+
+    @uploads_owner: Atom
+
+    @uploads: Hash[Integer, Uploads]?
+
+    @id_to_io: Hash[Integer, ConnectionIO]
+
+    @id_to_http2_keepalive: Hash[Integer, Hash[Symbol, untyped]]
+
+    @id_to_http2_drain_stream: Hash[Integer, Integer]
+
+    @id_to_http2_last_stream: Hash[Integer, Integer]
+
+    @id_to_flow_control: Hash[Integer, Http2::FlowControl]
+
+    @id_to_writer: Hash[Integer, Http2::Writer]
+
+    @id_to_timeout: Hash[Integer, TimeoutClient]
+
+    @socket_to_state: Hash[TCPSocket, Hash[Symbol, untyped]]
+
+    @id_to_socket: Hash[Integer, TCPSocket]
+
+    @timeouts: RedBlackTree[TimeoutClient]
 
     # Creates a new Reactor.
     #
@@ -270,6 +278,15 @@ module Raptor
     # @rbs (Integer id) -> TCPSocket?
     def socket_for: (Integer id) -> TCPSocket?
 
+    # @rbs (Integer id) -> Uploads?
+    def uploads_for: (Integer id) -> Uploads?
+
+    # @rbs (Integer id) -> void
+    def discard_uploads: (Integer id) -> void
+
+    # @rbs (Integer id) -> void
+    def register_uploads: (Integer id) -> void
+
     # Returns the HTTP/2 frame writer registered by {attach_http2} for a
     # connection.
     #
@@ -337,10 +354,11 @@ module Raptor
     # @param stream_id [Integer] the HTTP/2 stream identifier
     # @param body [DetachedBody] the response body
     # @param finished [Proc] called with the close reason
+    # @param input [StringIO, Tempfile, nil] request input owned until the response finishes
     # @return [Boolean] whether the body was attached
     #
-    # @rbs (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished) -> bool
-    def attach_http2_body: (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished) -> bool
+    # @rbs (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished, ?input: (StringIO | Tempfile)?) -> bool
+    def attach_http2_body: (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished, ?input: (StringIO | Tempfile)?) -> bool
 
     # Reconsiders detached streams after an outbound window update.
     #
@@ -430,6 +448,11 @@ module Raptor
 
     private
 
+    # Serializes registry access without holding the lease during disk I/O.
+    #
+    # @rbs () { () -> untyped } -> untyped
+    def with_uploads: () { () -> untyped } -> untyped
+
     # Wakes the event loop, including work queued before it starts waiting.
     #
     # @rbs () -> void
@@ -501,10 +524,11 @@ module Raptor
     # @param stream_id [Integer] the HTTP/2 stream identifier
     # @param body [DetachedBody] the response body
     # @param finished [Proc] called with the close reason
+    # @param input [StringIO, Tempfile, nil] request input owned until the response finishes
     # @return [void]
     #
-    # @rbs (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished) -> void
-    def attach_http2_detached_body: (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished) -> void
+    # @rbs (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished, input: (StringIO | Tempfile)?) -> void
+    def attach_http2_detached_body: (Integer id, Integer stream_id, DetachedBody body, ^(Symbol) -> void finished, input: (StringIO | Tempfile)?) -> void
 
     # Marks an HTTP/2 detached stream eligible for fair scheduling.
     #

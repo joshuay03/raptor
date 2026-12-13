@@ -1,0 +1,56 @@
+# Generated from lib/raptor/upload.rb with RBS::Inline
+
+module Raptor
+  # Owns receive buffers in the main Ractor, including work awaiting dispatch.
+  class Uploads
+    @threshold: Integer?
+
+    @buffers: Atom
+
+    # @rbs (Integer? threshold) -> void
+    def initialize: (Integer? threshold) -> void
+
+    # @rbs (Integer key) -> Upload?
+    def fetch: (Integer key) -> Upload?
+
+    # @rbs (Integer key) -> void
+    def discard: (Integer key) -> void
+
+    # @rbs () -> void
+    def cancel: () -> void
+  end
+
+  # A lease keeps cancellation from closing an IO during a blocking write.
+  # Cancellation never waits for disk I/O on the selector thread.
+  class Upload
+    @threshold: Integer?
+
+    @state: Atom
+
+    @available: AtomicConditionVariable
+
+    @io: (StringIO | Tempfile)?
+
+    # @rbs (Integer? threshold) -> void
+    def initialize: (Integer? threshold) -> void
+
+    # @rbs (String bytes) -> bool?
+    def append: (String bytes) -> bool?
+
+    # The caller masks interrupts until it has installed its own IO cleanup.
+    #
+    # @rbs () -> (StringIO | Tempfile)?
+    def take: () -> (StringIO | Tempfile)?
+
+    # @rbs () -> void
+    def cancel: () -> void
+
+    private
+
+    # @rbs () { () -> untyped } -> untyped
+    def with_io: () { () -> untyped } -> untyped
+
+    # @rbs () -> void
+    def close: () -> void
+  end
+end

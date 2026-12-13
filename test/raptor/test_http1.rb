@@ -40,7 +40,7 @@ module Raptor
         refute parsed[:malformed], "split at #{split}"
         assert parsed[:complete]
         assert_equal "example.test", parsed[:env]["HTTP_HOST"]
-        assert_equal "hello", parsed[:body]
+        assert_equal "hello", partial[:body].to_s + parsed[:body].to_s
       end
     end
 
