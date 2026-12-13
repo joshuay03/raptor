@@ -729,10 +729,11 @@ module Raptor
       writer.define_singleton_method(:write_frames) { |_socket, outgoing| frames.concat(outgoing) }
       handler = Http2.new(app, 9292, http2_options: { max_concurrent_streams: 100 }, on_error: on_error)
       headers = [[":method", "GET"], [":path", "/"], [":scheme", "https"], [":authority", "example.com"]]
+      socket, peer = Socket.pair(:UNIX, :STREAM)
 
       handler.send(
         :perform_stream_request,
-        nil,
+        socket,
         writer,
         flow_control,
         1,
@@ -742,13 +743,20 @@ module Raptor
       )
 
       frames
+    ensure
+      socket&.close
+      peer&.close
     end
 
     def build_rack_env(headers = [], authority: "example.com")
       handler = Http2.new(nil, 9292, http2_options: { max_concurrent_streams: 100 })
       request_headers = [[":method", "GET"], [":path", "/"], [":scheme", "https"], [":authority", authority]] + headers
+      socket, peer = Socket.pair(:UNIX, :STREAM)
 
-      handler.send(:build_rack_env, request_headers, "", nil, nil, nil, 1, remote_addr: "127.0.0.1")
+      handler.send(:build_rack_env, request_headers, "", socket, nil, nil, 1, remote_addr: "127.0.0.1")
+    ensure
+      socket&.close
+      peer&.close
     end
 
     def decode_header_blocks(frames)

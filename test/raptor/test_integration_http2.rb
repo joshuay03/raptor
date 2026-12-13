@@ -94,6 +94,21 @@ module Raptor
       end
     end
 
+    def test_server_port_is_independent_of_request_authority
+      @options[:app] = proc do |env|
+        [200, {}, ["#{env[Rack::SERVER_PORT]}|#{Rack::Request.new(env).url}"]]
+      end
+
+      with_http2_server do |port|
+        ["example.com", "example.com:1234"].each do |authority|
+          response = http2_request(port, "GET", "/", headers: { ":authority" => authority }).first
+
+          assert_equal "200", response[:status]
+          assert_equal "#{port}|https://#{authority}/", response[:body]
+        end
+      end
+    end
+
     def test_slow_ssl_handshake_does_not_block_other_connections
       with_http2_server do |port|
         slow_client = TCPSocket.new("127.0.0.1", port)

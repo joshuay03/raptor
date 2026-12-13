@@ -839,7 +839,7 @@ module Raptor
     # Creates a new Http2 handler.
     #
     # @param app [#call] the Rack application to dispatch requests to
-    # @param server_port [Integer] port number used to populate SERVER_PORT in the Rack env
+    # @param server_port [Integer] fallback Rack SERVER_PORT for Unix sockets
     # @param connection_options [Hash] per-connection settings shared across protocols
     # @option connection_options [Integer] :write_timeout per-write socket timeout in seconds
     # @option connection_options [Integer, nil] :max_body_size maximum request body size in bytes
@@ -1431,32 +1431,31 @@ module Raptor
       env[Http::SERVER_SOFTWARE] = Http::SERVER_SOFTWARE_VALUE
       env[RESPONSE_TRAILERS] = {}
 
-      populate_server_name_and_port(env)
+      address = socket.to_io.local_address
+      env[Rack::SERVER_PORT] = address.ip? ? address.ip_port.to_s : @server_port_string
+      populate_server_name(env)
 
       env
     end
 
-    # Populates SERVER_NAME and SERVER_PORT from the HTTP_HOST header.
+    # Populates SERVER_NAME from the HTTP_HOST header.
     #
     # @param env [Hash] the Rack environment to populate
     # @return [void]
     #
     # @rbs (Hash[String, untyped] env) -> void
-    def populate_server_name_and_port(env)
+    def populate_server_name(env)
       http_host = env[Rack::HTTP_HOST]
 
       if http_host
         if http_host.start_with?("[")
           host = http_host[/\A\[([^\]]+)\]/, 1]
-          port = http_host[/\]:(\d+)\z/, 1]
         else
-          host, port = http_host.split(":", 2)
+          host = http_host.split(":", 2).first
         end
         env[Rack::SERVER_NAME] ||= host || Server::DEFAULT_SERVER_NAME
-        env[Rack::SERVER_PORT] ||= port || @server_port_string
       else
         env[Rack::SERVER_NAME] ||= Server::DEFAULT_SERVER_NAME
-        env[Rack::SERVER_PORT] ||= @server_port_string
       end
     end
 

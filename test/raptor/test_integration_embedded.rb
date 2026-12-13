@@ -29,6 +29,21 @@ module Raptor
       assert_match(/#{Process.pid}: updated/, raw_split_request(@server.port))
     end
 
+    def test_server_port_matches_each_receiving_listener
+      app = proc do |env|
+        [200, {}, ["#{env[Rack::SERVER_PORT]}|#{Rack::Request.new(env).url}"]]
+      end
+      @server = Embedded.new(app, binds: ["tcp://127.0.0.1:0", "tcp://127.0.0.1:0"]).start
+
+      @server.addresses.each do |address|
+        uri = URI("http://#{address}/")
+        response = raw_request(uri, "GET / HTTP/1.1\r\nHost: example.com:1234\r\nConnection: close\r\n\r\n")
+
+        assert_match(%r{\AHTTP/1.1 200 }, response)
+        assert_equal "#{uri.port}|http://example.com:1234/", response.split("\r\n\r\n", 2).last
+      end
+    end
+
     def test_reports_startup_when_logging_is_enabled
       app = ->(_env) { [200, {}, ["ok"]] }
       output, errors = capture_io do

@@ -96,9 +96,9 @@ module Raptor
 
       with_server do |uri|
         {
-          "http://target.example:8080/a%2Fb?x=1" => "target.example:8080|target.example|8080|/a%2Fb|x=1",
-          "http://target.example?x=1" => "target.example|target.example|80|/|x=1",
-          "HTTPS://[::1]/x" => "[::1]|[::1]|443|/x|"
+          "http://target.example:8080/a%2Fb?x=1" => "target.example:8080|target.example|#{uri.port}|/a%2Fb|x=1",
+          "http://target.example?x=1" => "target.example|target.example|#{uri.port}|/|x=1",
+          "HTTPS://[::1]/x" => "[::1]|[::1]|#{uri.port}|/x|"
         }.each do |target, expected|
           response = raw_request(uri, "GET #{target} HTTP/1.1\r\nHost: other.example:1234\r\nConnection: close\r\n\r\n")
 
@@ -235,7 +235,7 @@ module Raptor
           http.request(request)
         end
 
-        assert_equal "https|443", response.body
+        assert_equal "https|#{uri.port}", response.body
       end
     end
 
@@ -249,7 +249,7 @@ module Raptor
         response = raw_request(uri, requests.join)
 
         assert_equal 2, response.scan("HTTP/1.1 200 OK").length
-        assert_equal 2, response.scan("https|443").length
+        assert_equal 2, response.scan("https|#{uri.port}").length
         refute_includes response, "http|80"
       end
     end
@@ -263,7 +263,7 @@ module Raptor
           http.request(request)
         end
 
-        assert_equal "https|443", response.body
+        assert_equal "https|#{uri.port}", response.body
       end
     end
 
@@ -276,7 +276,7 @@ module Raptor
           http.request(request)
         end
 
-        assert_equal "https|443", response.body
+        assert_equal "https|#{uri.port}", response.body
       end
     end
 
@@ -289,7 +289,7 @@ module Raptor
           http.request(request)
         end
 
-        assert_equal "https|443", response.body
+        assert_equal "https|#{uri.port}", response.body
       end
     end
 
@@ -1300,9 +1300,9 @@ module Raptor
     def test_host_ip_literals_retain_brackets_and_empty_port_uses_default
       with_server("server_name_port.ru") do |uri|
         {
-          "[::1]:8080" => "[::1]:8080",
-          "[::ffff:192.0.2.1]:8081" => "[::ffff:192.0.2.1]:8081",
-          "[v1.fe80::a+en1]:8082" => "[v1.fe80::a+en1]:8082",
+          "[::1]:8080" => "[::1]:#{uri.port}",
+          "[::ffff:192.0.2.1]:8081" => "[::ffff:192.0.2.1]:#{uri.port}",
+          "[v1.fe80::a+en1]:8082" => "[v1.fe80::a+en1]:#{uri.port}",
           "example.com:" => "example.com:#{uri.port}"
         }.each do |host, expected|
           response = raw_request(uri, "GET / HTTP/1.1\r\nHost: #{host}\r\nConnection: close\r\n\r\n")

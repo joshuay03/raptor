@@ -406,7 +406,7 @@ module Raptor
     # Creates a new Http2 handler.
     #
     # @param app [#call] the Rack application to dispatch requests to
-    # @param server_port [Integer] port number used to populate SERVER_PORT in the Rack env
+    # @param server_port [Integer] fallback Rack SERVER_PORT for Unix sockets
     # @param connection_options [Hash] per-connection settings shared across protocols
     # @option connection_options [Integer] :write_timeout per-write socket timeout in seconds
     # @option connection_options [Integer, nil] :max_body_size maximum request body size in bytes
@@ -606,13 +606,13 @@ module Raptor
     # @rbs (Array[[String, String]] headers, String body, TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, remote_addr: String) -> Hash[String, untyped]
     def build_rack_env: (Array[[ String, String ]] headers, String body, TCPSocket | OpenSSL::SSL::SSLSocket socket, Writer writer, FlowControl flow_control, Integer stream_id, remote_addr: String) -> Hash[String, untyped]
 
-    # Populates SERVER_NAME and SERVER_PORT from the HTTP_HOST header.
+    # Populates SERVER_NAME from the HTTP_HOST header.
     #
     # @param env [Hash] the Rack environment to populate
     # @return [void]
     #
     # @rbs (Hash[String, untyped] env) -> void
-    def populate_server_name_and_port: (Hash[String, untyped] env) -> void
+    def populate_server_name: (Hash[String, untyped] env) -> void
 
     # Writes a completed request to the access log.
     #

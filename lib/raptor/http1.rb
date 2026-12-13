@@ -79,7 +79,7 @@ module Raptor
         authority = parse_authority(http_host)
         return :malformed unless authority
 
-        host, port = authority
+        host = authority.first
       end
 
       target = env[Http::REQUEST_URI]
@@ -108,8 +108,7 @@ module Raptor
           authority = parse_authority(http_host)
           return :malformed unless authority
 
-          host, port = authority
-          port = scheme.casecmp?("https") ? "443" : "80" if !port || port.empty?
+          host = authority.first
           env[Rack::HTTP_HOST] = http_host
         end
         path = "/" if path.empty?
@@ -118,7 +117,6 @@ module Raptor
       env[Rack::PATH_INFO] = path
       env[Rack::QUERY_STRING] = query || ""
       env[Rack::SERVER_NAME] = host if host
-      env[Rack::SERVER_PORT] = port if port && !port.empty?
 
       nil
     rescue URI::InvalidURIError
@@ -294,7 +292,7 @@ module Raptor
     # Creates a new Http1 handler.
     #
     # @param app [#call] the Rack application to dispatch complete requests to
-    # @param server_port [Integer] port number used to populate SERVER_PORT in the Rack env
+    # @param server_port [Integer] fallback Rack SERVER_PORT for Unix sockets
     # @param connection_options [Hash] per-connection settings shared across protocols
     # @option connection_options [Integer] :write_timeout per-write socket timeout in seconds
     # @option connection_options [Integer, nil] :max_body_size maximum request body size in bytes
@@ -950,10 +948,10 @@ module Raptor
 
       behind_tls_proxy = (url_scheme == Server::HTTP_SCHEME) && forwarded_https?(env)
       env[Rack::RACK_URL_SCHEME] = behind_tls_proxy ? Server::HTTPS_SCHEME : url_scheme
-      default_port = behind_tls_proxy ? "443" : @server_port_string
 
+      address = socket.to_io.local_address
       env[Rack::SERVER_NAME] ||= Server::DEFAULT_SERVER_NAME
-      env[Rack::SERVER_PORT] ||= default_port
+      env[Rack::SERVER_PORT] = address.ip? ? address.ip_port.to_s : @server_port_string
 
       env
     end
