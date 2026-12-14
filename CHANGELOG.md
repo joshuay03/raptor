@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.29.4] - 2026-12-14
+
 - Spool large uploads while receiving request bodies
 - Set `SERVER_PORT` from the receiving connection
 

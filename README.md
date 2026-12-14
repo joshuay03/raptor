@@ -37,7 +37,7 @@ run proc { |_env| [200, { "content-type" => "text/plain" }, ["Hello, World!"]] }
 ```
 > bundle exec raptor -w 10 -t 3 hello_world.ru
 [Raptor 39704|Main|Main] Cluster initializing:
-[Raptor 39704|Main|Main] ├─ Version: 0.29.3
+[Raptor 39704|Main|Main] ├─ Version: 0.29.4
 [Raptor 39704|Main|Main] ├─ Ruby Version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +YJIT +PRISM [arm64-darwin25]
 [Raptor 39704|Main|Main] ├─ Environment: development
 [Raptor 39704|Main|Main] ├─ Master PID: 39704
@@ -281,7 +281,7 @@ statistics. The exporter handles worker forks and restart cleanup automatically.
 
 ## (Micro) Benchmarks
 
-Raptor 0.29.3 vs Puma 8.2.0 vs Falcon 0.57.0. Each case has 3 fresh-process samples, interleaved in seeded shuffled
+Raptor 0.29.4 vs Puma 8.2.0 vs Falcon 0.57.0. Each case has 3 fresh-process samples, interleaved in seeded shuffled
 rounds. Each sample warms up for 3s and measures for 15s. Metrics are independent medians. ± is (max − min) / 2 /
 median, not a confidence interval. Failure counts below each table sum all samples, so a failed run cannot disappear in
 a median. Throughput counts successful ordinary requests only.
@@ -309,90 +309,90 @@ accounting for shared pages instead of counting them fully in every worker.
 
 | Server | Mode           | Raptor baseline | req/s        | vs Raptor req/s | p95 ms | vs Raptor p95 | CPU ms/req | PSS MiB |
 | ------ | -------------- | --------------- | ------------ | --------------- | ------ | ------------- | ---------- | ------- |
-| Raptor | Fixed (3)      | -               | 3.33k ±1.5%  | -               | 51.61  | -             | 2.410      | 335.5   |
-| Raptor | Scaling (3–16) | -               | 8.20k ±0.8%  | -               | 22.06  | -             | 0.482      | 318.0   |
-| Puma   | Fixed (3)      | Fixed (3)       | 1.53k ±1.2%  | 54.2% lower     | 119.15 | 130.9% higher | 0.923      | 268.2   |
-| Puma   | Scaling (3–16) | Scaling (3–16)  | 7.74k ±2.4%  | 5.6% lower      | 23.52  | 6.6% higher   | 0.461      | 317.0   |
-| Falcon | Fibers         | Fixed (3)       | 10.92k ±0.6% | 227.5% higher   | 15.70  | 69.6% lower   | 0.441      | 436.5   |
-| Falcon | Fibers         | Scaling (3–16)  | 10.92k ±0.6% | 33.2% higher    | 15.70  | 28.8% lower   | 0.441      | 436.5   |
+| Raptor | Fixed (3)      | -               | 3.33k ±1.9%  | -               | 49.50  | -             | 2.460      | 338.0   |
+| Raptor | Scaling (3–16) | -               | 8.18k ±0.2%  | -               | 22.19  | -             | 0.488      | 319.7   |
+| Puma   | Fixed (3)      | Fixed (3)       | 1.51k ±1.0%  | 54.8% lower     | 123.26 | 149.0% higher | 0.890      | 263.6   |
+| Puma   | Scaling (3–16) | Scaling (3–16)  | 7.82k ±0.7%  | 4.5% lower      | 23.20  | 4.6% higher   | 0.453      | 317.1   |
+| Falcon | Fibers         | Fixed (3)       | 10.93k ±0.8% | 227.8% higher   | 15.68  | 68.3% lower   | 0.440      | 436.3   |
+| Falcon | Fibers         | Scaling (3–16)  | 10.93k ±0.8% | 33.6% higher    | 15.68  | 29.3% lower   | 0.440      | 436.3   |
 
 ### IO over HTTP/1.1 keep-alive
 
 | Server | Mode           | Raptor baseline | req/s       | vs Raptor req/s | p95 ms | vs Raptor p95 | CPU ms/req | PSS MiB |
 | ------ | -------------- | --------------- | ----------- | --------------- | ------ | ------------- | ---------- | ------- |
-| Raptor | Fixed (3)      | -               | 3.07k ±7.8% | -               | 55.35  | -             | 2.369      | 344.2   |
-| Raptor | Scaling (3–16) | -               | 7.47k ±2.5% | -               | 24.33  | -             | 0.484      | 341.9   |
-| Raptor | Fixed (16)     | -               | 7.57k ±1.6% | -               | 24.01  | -             | 0.475      | 338.3   |
-| Puma   | Fixed (3)      | Fixed (3)       | 1.48k ±3.3% | 51.9% lower     | 106.75 | 92.9% higher  | 0.942      | 276.7   |
-| Puma   | Scaling (3–16) | Scaling (3–16)  | 7.47k ±1.3% | 0.1% lower      | 24.37  | 0.2% higher   | 0.430      | 304.0   |
-| Puma   | Fixed (16)     | Fixed (16)      | 7.62k ±0.9% | 0.6% higher     | 23.80  | 0.9% lower    | 0.426      | 308.2   |
-| Falcon | Fibers         | Fixed (3)       | 7.42k ±1.5% | 141.5% higher   | 24.19  | 56.3% lower   | 0.382      | 335.1   |
-| Falcon | Fibers         | Scaling (3–16)  | 7.42k ±1.5% | 0.7% lower      | 24.19  | 0.6% lower    | 0.382      | 335.1   |
-| Falcon | Fibers         | Fixed (16)      | 7.42k ±1.5% | 1.9% lower      | 24.19  | 0.7% higher   | 0.382      | 335.1   |
+| Raptor | Fixed (3)      | -               | 3.04k ±4.1% | -               | 54.11  | -             | 2.367      | 348.6   |
+| Raptor | Scaling (3–16) | -               | 7.53k ±0.4% | -               | 24.19  | -             | 0.484      | 347.4   |
+| Raptor | Fixed (16)     | -               | 7.67k ±1.0% | -               | 23.68  | -             | 0.476      | 344.0   |
+| Puma   | Fixed (3)      | Fixed (3)       | 1.47k ±3.7% | 51.6% lower     | 99.87  | 84.6% higher  | 0.888      | 272.8   |
+| Puma   | Scaling (3–16) | Scaling (3–16)  | 7.59k ±1.4% | 0.8% higher     | 23.84  | 1.5% lower    | 0.427      | 305.4   |
+| Puma   | Fixed (16)     | Fixed (16)      | 7.51k ±1.2% | 2.0% lower      | 24.21  | 2.3% higher   | 0.433      | 310.6   |
+| Falcon | Fibers         | Fixed (3)       | 7.37k ±2.1% | 142.4% higher   | 24.52  | 54.7% lower   | 0.386      | 327.2   |
+| Falcon | Fibers         | Scaling (3–16)  | 7.37k ±2.1% | 2.1% lower      | 24.52  | 1.3% higher   | 0.386      | 327.2   |
+| Falcon | Fibers         | Fixed (16)      | 7.37k ±2.1% | 3.9% lower      | 24.52  | 3.5% higher   | 0.386      | 327.2   |
 
 ### IO over HTTP/2
 
 | Server | Mode           | Raptor baseline | req/s        | vs Raptor req/s | p95 ms | vs Raptor p95 | CPU ms/req | PSS MiB |
 | ------ | -------------- | --------------- | ------------ | --------------- | ------ | ------------- | ---------- | ------- |
-| Raptor | Fixed (3)      | -               | 1.61k ±0.9%  | -               | 127.82 | -             | 0.873      | 405.2   |
-| Raptor | Scaling (3–16) | -               | 7.64k ±12.0% | -               | 28.44  | -             | 0.581      | 896.7   |
-| Falcon | Fibers         | Fixed (3)       | 7.44k ±4.5%  | 362.4% higher   | 26.00  | 79.7% lower   | 0.437      | 540.6   |
-| Falcon | Fibers         | Scaling (3–16)  | 7.44k ±4.5%  | 2.6% lower      | 26.00  | 8.6% lower    | 0.437      | 540.6   |
+| Raptor | Fixed (3)      | -               | 1.60k ±4.7%  | -               | 118.55 | -             | 0.866      | 663.0   |
+| Raptor | Scaling (3–16) | -               | 7.80k ±12.3% | -               | 26.17  | -             | 0.571      | 927.1   |
+| Falcon | Fibers         | Fixed (3)       | 7.00k ±7.7%  | 336.5% higher   | 26.78  | 77.4% lower   | 0.418      | 516.6   |
+| Falcon | Fibers         | Scaling (3–16)  | 7.00k ±7.7%  | 10.3% lower     | 26.78  | 2.3% higher   | 0.418      | 516.6   |
 
 ### CPU over HTTP/1.1
 
 | Server | Mode           | Raptor baseline | req/s       | vs Raptor req/s | p95 ms | vs Raptor p95 | CPU ms/req | PSS MiB |
 | ------ | -------------- | --------------- | ----------- | --------------- | ------ | ------------- | ---------- | ------- |
-| Raptor | Fixed (3)      | -               | 3.36k ±0.8% | -               | 66.98  | -             | 2.541      | 489.6   |
-| Raptor | Scaling (3–16) | -               | 3.44k ±1.0% | -               | 62.81  | -             | 2.389      | 486.1   |
-| Puma   | Fixed (3)      | Fixed (3)       | 3.23k ±1.0% | 3.8% lower      | 57.93  | 13.5% lower   | 2.480      | 440.5   |
-| Puma   | Scaling (3–16) | Scaling (3–16)  | 3.37k ±3.4% | 1.9% lower      | 48.71  | 22.5% lower   | 2.193      | 441.9   |
-| Falcon | Fibers         | Fixed (3)       | 3.47k ±0.2% | 3.2% higher     | 47.96  | 28.4% lower   | 2.463      | 429.6   |
-| Falcon | Fibers         | Scaling (3–16)  | 3.47k ±0.2% | 1.0% higher     | 47.96  | 23.6% lower   | 2.463      | 429.6   |
+| Raptor | Fixed (3)      | -               | 3.19k ±5.1% | -               | 73.13  | -             | 2.671      | 573.4   |
+| Raptor | Scaling (3–16) | -               | 3.51k ±1.0% | -               | 68.62  | -             | 2.388      | 529.4   |
+| Puma   | Fixed (3)      | Fixed (3)       | 3.20k ±0.6% | 0.4% higher     | 58.87  | 19.5% lower   | 2.491      | 434.5   |
+| Puma   | Scaling (3–16) | Scaling (3–16)  | 3.40k ±6.8% | 3.0% lower      | 50.53  | 26.4% lower   | 2.261      | 444.8   |
+| Falcon | Fibers         | Fixed (3)       | 3.33k ±2.6% | 4.4% higher     | 52.97  | 27.6% lower   | 2.556      | 430.8   |
+| Falcon | Fibers         | Scaling (3–16)  | 3.33k ±2.6% | 5.1% lower      | 52.97  | 22.8% lower   | 2.556      | 430.8   |
 
 ### CPU over HTTP/1.1 keep-alive
 
 | Server | Mode           | Raptor baseline | req/s       | vs Raptor req/s | p95 ms | vs Raptor p95 | CPU ms/req | PSS MiB |
 | ------ | -------------- | --------------- | ----------- | --------------- | ------ | ------------- | ---------- | ------- |
-| Raptor | Fixed (3)      | -               | 3.21k ±1.3% | -               | 49.72  | -             | 2.432      | 447.6   |
-| Raptor | Scaling (3–16) | -               | 3.16k ±0.4% | -               | 52.04  | -             | 2.540      | 482.7   |
-| Puma   | Fixed (3)      | Fixed (3)       | 3.49k ±2.1% | 8.8% higher     | 56.65  | 13.9% higher  | 2.354      | 405.6   |
-| Puma   | Scaling (3–16) | Scaling (3–16)  | 3.04k ±2.5% | 3.8% lower      | 62.89  | 20.9% higher  | 2.218      | 470.8   |
-| Falcon | Fibers         | Fixed (3)       | 3.19k ±1.5% | 0.3% lower      | 70.94  | 42.7% higher  | 2.740      | 533.3   |
-| Falcon | Fibers         | Scaling (3–16)  | 3.19k ±1.5% | 1.0% higher     | 70.94  | 36.3% higher  | 2.740      | 533.3   |
+| Raptor | Fixed (3)      | -               | 3.13k ±1.8% | -               | 55.69  | -             | 2.541      | 469.5   |
+| Raptor | Scaling (3–16) | -               | 3.15k ±2.2% | -               | 54.80  | -             | 2.543      | 496.2   |
+| Puma   | Fixed (3)      | Fixed (3)       | 3.39k ±2.0% | 8.4% higher     | 56.36  | 1.2% higher   | 2.382      | 399.1   |
+| Puma   | Scaling (3–16) | Scaling (3–16)  | 3.18k ±3.8% | 1.0% higher     | 63.81  | 16.5% higher  | 2.271      | 479.6   |
+| Falcon | Fibers         | Fixed (3)       | 3.12k ±0.6% | 0.3% lower      | 79.25  | 42.3% higher  | 2.801      | 555.3   |
+| Falcon | Fibers         | Scaling (3–16)  | 3.12k ±0.6% | 0.9% lower      | 79.25  | 44.6% higher  | 2.801      | 555.3   |
 
 ### CPU over HTTP/2
 
-| Server | Mode           | Raptor baseline | req/s        | vs Raptor req/s | p95 ms | vs Raptor p95 | CPU ms/req | PSS MiB |
-| ------ | -------------- | --------------- | ------------ | --------------- | ------ | ------------- | ---------- | ------- |
-| Raptor | Fixed (3)      | -               | 3.37k ±3.1%  | -               | 71.03  | -             | 2.362      | 555.7   |
-| Raptor | Scaling (3–16) | -               | 3.36k ±3.7%  | -               | 70.04  | -             | 2.369      | 565.9   |
-| Falcon | Fibers         | Fixed (3)       | 2.31k ±20.1% | 31.5% lower     | 83.58  | 17.7% higher  | 2.569      | 569.9   |
-| Falcon | Fibers         | Scaling (3–16)  | 2.31k ±20.1% | 31.5% lower     | 83.58  | 19.3% higher  | 2.569      | 569.9   |
+| Server | Mode           | Raptor baseline | req/s       | vs Raptor req/s | p95 ms | vs Raptor p95 | CPU ms/req | PSS MiB |
+| ------ | -------------- | --------------- | ----------- | --------------- | ------ | ------------- | ---------- | ------- |
+| Raptor | Fixed (3)      | -               | 3.35k ±1.2% | -               | 68.55  | -             | 2.419      | 577.7   |
+| Raptor | Scaling (3–16) | -               | 3.26k ±3.2% | -               | 62.66  | -             | 2.425      | 574.3   |
+| Falcon | Fibers         | Fixed (3)       | 2.42k ±8.9% | 27.7% lower     | 107.69 | 57.1% higher  | 2.462      | 585.4   |
+| Falcon | Fibers         | Scaling (3–16)  | 2.42k ±8.9% | 25.7% lower     | 107.69 | 71.9% higher  | 2.462      | 585.4   |
 
 ### 64 KiB body over HTTP/1.1 keep-alive
 
 | Server | Mode           | Raptor baseline | req/s         | vs Raptor req/s | p95 ms | vs Raptor p95 | CPU ms/req | PSS MiB |
 | ------ | -------------- | --------------- | ------------- | --------------- | ------ | ------------- | ---------- | ------- |
-| Raptor | Scaling (3–16) | -               | 86.85k ±4.4%  | -               | 3.77   | -             | 0.058      | 512.0   |
-| Puma   | Scaling (3–16) | Scaling (3–16)  | 85.39k ±10.9% | 1.7% lower      | 3.95   | 4.5% higher   | 0.055      | 1434.0  |
-| Falcon | Fibers         | Scaling (3–16)  | 100.90k ±0.7% | 16.2% higher    | 4.00   | 6.1% higher   | 0.053      | 340.5   |
+| Raptor | Scaling (3–16) | -               | 85.33k ±4.7%  | -               | 3.77   | -             | 0.059      | 592.9   |
+| Puma   | Scaling (3–16) | Scaling (3–16)  | 85.26k ±0.4%  | 0.1% lower      | 3.89   | 3.1% higher   | 0.056      | 1409.3  |
+| Falcon | Fibers         | Scaling (3–16)  | 100.29k ±2.7% | 17.5% higher    | 4.10   | 8.8% higher   | 0.052      | 345.4   |
 
 ### IO + SSE (native) over HTTP/1.1 keep-alive
 
 | Server        | Mode           | Raptor baseline | req/s       | vs Raptor req/s | p95 ms | vs Raptor p95 | CPU ms/req | PSS MiB |
 | ------------- | -------------- | --------------- | ----------- | --------------- | ------ | ------------- | ---------- | ------- |
-| Raptor        | Fixed (3)      | -               | 3.06k ±9.1% | -               | 53.61  | -             | 2.348      | 346.3   |
-| Raptor        | Scaling (3–16) | -               | 7.50k ±1.5% | -               | 24.32  | -             | 0.483      | 346.0   |
-| Puma          | Fixed (3)      | Fixed (3)       | 0.34k ±5.4% | 89.0% lower     | 326.99 | 510.0% higher | 1.644      | 271.0   |
-| Puma          | Scaling (3–16) | Scaling (3–16)  | 7.35k ±1.2% | 1.9% lower      | 24.87  | 2.3% higher   | 0.433      | 308.3   |
-| Falcon        | Fibers         | Fixed (3)       | 7.62k ±2.4% | 148.7% higher   | 23.90  | 55.4% lower   | 0.382      | 339.9   |
-| Falcon        | Fibers         | Scaling (3–16)  | 7.62k ±2.4% | 1.6% higher     | 23.90  | 1.7% lower    | 0.382      | 339.9   |
-| Raptor (enum) | Fixed (3)      | -               | 0.87k ±0.4% | -               | 68.53  | -             | 8.211      | 320.3   |
+| Raptor        | Fixed (3)      | -               | 3.02k ±5.4% | -               | 52.04  | -             | 2.378      | 350.6   |
+| Raptor        | Scaling (3–16) | -               | 7.59k ±1.2% | -               | 23.81  | -             | 0.492      | 352.8   |
+| Puma          | Fixed (3)      | Fixed (3)       | 0.35k ±5.4% | 88.3% lower     | 338.76 | 550.9% higher | 1.648      | 258.8   |
+| Puma          | Scaling (3–16) | Scaling (3–16)  | 7.43k ±0.3% | 2.2% lower      | 24.51  | 3.0% higher   | 0.438      | 307.9   |
+| Falcon        | Fibers         | Fixed (3)       | 7.33k ±0.8% | 142.8% higher   | 24.73  | 52.5% lower   | 0.379      | 339.1   |
+| Falcon        | Fibers         | Scaling (3–16)  | 7.33k ±0.8% | 3.4% lower      | 24.73  | 3.9% higher   | 0.379      | 339.1   |
+| Raptor (enum) | Fixed (3)      | -               | 0.86k ±1.4% | -               | 59.73  | -             | 8.660      | 318.9   |
 
-Puma, Fixed (3) had 40 timeouts, 1 stalled stream across all samples.
+Puma, Fixed (3) had 50 timeouts, 2 stalled streams across all samples.
 
-Raptor (enum), Fixed (3) had 19 timeouts across all samples.
+Raptor (enum), Fixed (3) had 50 timeouts across all samples.
 
 > ruby 4.1.0dev (2026-11-10T00:02:04Z HEAD 7a07e456e4) +YJIT +PRISM [aarch64-linux]
 > 10 workers, 120 HTTP/1.1 client connections, 40 HTTP/2 connections × 3 streams.
