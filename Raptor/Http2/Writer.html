@@ -154,7 +154,7 @@ owner of the connection socket.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#attach_body-instance_method" title="#attach_body (instance method)">#<strong>attach_body</strong>(stream_id, body, finished)  &#x21d2; Boolean </a>
+      <a href="#attach_body-instance_method" title="#attach_body (instance method)">#<strong>attach_body</strong>(stream_id, body, finished, input:)  &#x21d2; Boolean </a>
     
 
     
@@ -381,7 +381,7 @@ owner of the connection socket.</p>
       <div class="method_details ">
   <h3 class="signature " id="attach_body-instance_method">
   
-    #<strong>attach_body</strong>(stream_id, body, finished)  &#x21d2; <tt>Boolean</tt> 
+    #<strong>attach_body</strong>(stream_id, body, finished, input:)  &#x21d2; <tt>Boolean</tt> 
   
 
   
@@ -439,6 +439,31 @@ owner of the connection socket.</p>
       
     </li>
   
+    <li>
+      
+        <span class='name'>input</span>
+      
+      
+        <span class='type'>(<tt>StringIO</tt>, <tt>Tempfile</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>request input owned until the response finishes</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>input:</span>
+      
+      
+        <span class='type'>(<tt>StringIO</tt>, <tt>Tempfile</tt>)</span>
+      
+      
+      
+    </li>
+  
 </ul>
 
 <p class="tag_title">Returns:</p>
@@ -464,15 +489,15 @@ owner of the connection socket.</p>
       <pre class="lines">
 
 
-110
 111
-112</pre>
+112
+113</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/http2.rb', line 110</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/http2.rb', line 111</span>
 
-<span class='kw'>def</span> <span class='id identifier rubyid_attach_body'>attach_body</span><span class='lparen'>(</span><span class='id identifier rubyid_stream_id'>stream_id</span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_finished'>finished</span><span class='rparen'>)</span>
-  <span class='ivar'>@reactor</span><span class='period'>.</span><span class='id identifier rubyid_attach_http2_body'>attach_http2_body</span><span class='lparen'>(</span><span class='ivar'>@connection_id</span><span class='comma'>,</span> <span class='id identifier rubyid_stream_id'>stream_id</span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_finished'>finished</span><span class='rparen'>)</span>
+<span class='kw'>def</span> <span class='id identifier rubyid_attach_body'>attach_body</span><span class='lparen'>(</span><span class='id identifier rubyid_stream_id'>stream_id</span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_finished'>finished</span><span class='comma'>,</span> <span class='label'>input:</span><span class='rparen'>)</span>
+  <span class='ivar'>@reactor</span><span class='period'>.</span><span class='id identifier rubyid_attach_http2_body'>attach_http2_body</span><span class='lparen'>(</span><span class='ivar'>@connection_id</span><span class='comma'>,</span> <span class='id identifier rubyid_stream_id'>stream_id</span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_finished'>finished</span><span class='comma'>,</span> <span class='label'>input:</span> <span class='id identifier rubyid_input'>input</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -568,7 +593,7 @@ directly so the writer remains usable during connection setup.</p>
 </div>
 
       <div id="footer">
-  Generated on Mon Dec 14 10:10:24 2026 by
+  Generated on Mon Dec 14 10:17:59 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-4.0.10).
 </div>
