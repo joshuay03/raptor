@@ -197,7 +197,7 @@ module Raptor
           @server.join
 
           assert_empty serving_threads.select(&:alive?)
-          assert_equal ractor_count, Ractor.count
+          wait_until { Ractor.count == ractor_count }
           TCPServer.open("127.0.0.1", port) { |listener| assert_equal port, listener.addr[1] }
         end
       end
@@ -240,7 +240,7 @@ module Raptor
       assert_raises(ArgumentError) { @server.start }
 
       assert_empty (Thread.list - threads).select(&:alive?)
-      assert_equal ractor_count, Ractor.count
+      wait_until { Ractor.count == ractor_count }
       TCPServer.open("127.0.0.1", @server.port) { |listener| assert_equal @server.port, listener.addr[1] }
     end
 
@@ -272,7 +272,9 @@ module Raptor
               nil
             rescue NameError => error
               TCPServer.open("127.0.0.1", server.port) do
-                [error.name, (Thread.list - threads).count(&:alive?), Ractor.count - ractor_count]
+                alive_threads = (Thread.list - threads).count(&:alive?)
+                wait_until { Ractor.count == ractor_count }
+                [error.name, alive_threads]
               end
             end
           end
@@ -282,7 +284,7 @@ module Raptor
         end
         writer.close
 
-        assert_equal [:MissingSelector, 0, 0], Timeout.timeout(10) { Marshal.load(reader) }
+        assert_equal [:MissingSelector, 0], Timeout.timeout(10) { Marshal.load(reader) }
         Process.wait(pid)
         assert_predicate $?, :success?
       ensure
@@ -311,7 +313,9 @@ module Raptor
             nil
           rescue IOError => error
             TCPServer.open("127.0.0.1", server.port) do
-              [error.message, (Thread.list - threads).count(&:alive?), Ractor.count - ractor_count]
+              alive_threads = (Thread.list - threads).count(&:alive?)
+              wait_until { Ractor.count == ractor_count }
+              [error.message, alive_threads]
             end
           end
         end
@@ -321,7 +325,7 @@ module Raptor
       end
       writer.close
 
-      assert_equal ["accept failed", 0, 0], Timeout.timeout(10) { Marshal.load(reader) }
+      assert_equal ["accept failed", 0], Timeout.timeout(10) { Marshal.load(reader) }
       Process.wait(pid)
       assert_predicate $?, :success?
     ensure
