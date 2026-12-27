@@ -9,8 +9,15 @@ steps:
           - bundle install
           - bundle exec rake ci
 
-      - label: ":ruby: Ruby 4.0 +YJIT"
-        image: "ruby:4.0"
+      - label: ":ruby: Ruby 4.1"
+        image: "ruby:4.1"
+        commands:
+          - ruby -v
+          - bundle install
+          - bundle exec rake ci
+
+      - label: ":ruby: Ruby 4.1 +YJIT"
+        image: "ruby:4.1"
         env:
           RUBY_YJIT_ENABLE: "1"
         commands:
@@ -19,7 +26,7 @@ steps:
           - bundle exec rake ci
 
       - label: ":rails: Rails system tests"
-        image: "ruby:4.0"
+        image: "ruby:4.1"
         env:
           BROWSER_PATH: /usr/bin/chromium
         commands:
@@ -29,8 +36,8 @@ steps:
           - bundle exec rails --version
           - bundle exec rake test:rails
 
-      - label: ":ruby: Ruby 4.0 +GC.stress"
-        image: "ruby:4.0"
+      - label: ":ruby: Ruby 4.1 +GC.stress"
+        image: "ruby:4.1"
         env:
           RUBY_GC_STRESS: "1"
         commands:
@@ -38,8 +45,8 @@ steps:
           - bundle install
           - bundle exec rake ci
 
-      - label: ":ruby: Ruby 4.0 +YJIT +GC.stress"
-        image: "ruby:4.0"
+      - label: ":ruby: Ruby 4.1 +YJIT +GC.stress"
+        image: "ruby:4.1"
         env:
           RUBY_YJIT_ENABLE: "1"
           RUBY_GC_STRESS: "1"
@@ -109,14 +116,27 @@ steps:
           - bundle install
           - bundle exec rake ci
 
-      - label: ":ruby: Ruby 4.0 +YJIT"
+      - label: ":ruby: Ruby 4.1"
+        agents:
+          queue: macos
+        commands:
+          - brew install --quiet mise
+          - mise install ruby@4.1
+          - export PATH="$(mise where ruby@4.1)/bin:$$PATH"
+          - bundle config set --local path .bundle
+          - ruby -v
+          - bundle install
+          - bundle exec rake ci
+
+      - label: ":ruby: Ruby 4.1 +YJIT"
         agents:
           queue: macos
         env:
           RUBY_YJIT_ENABLE: "1"
         commands:
-          - brew install --quiet ruby@4.0
-          - export PATH="$(brew --prefix ruby@4.0)/bin:$$PATH"
+          - brew install --quiet mise
+          - mise install ruby@4.1
+          - export PATH="$(mise where ruby@4.1)/bin:$$PATH"
           - bundle config set --local path .bundle
           - ruby -v
           - bundle install
@@ -128,8 +148,9 @@ steps:
         env:
           BROWSER_PATH: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
         commands:
-          - brew install --quiet ruby@4.0
-          - export PATH="$(brew --prefix ruby@4.0)/bin:$$PATH"
+          - brew install --quiet mise
+          - mise install ruby@4.1
+          - export PATH="$(mise where ruby@4.1)/bin:$$PATH"
           - test -x "$$BROWSER_PATH" || brew install --cask --quiet google-chrome
           - bundle config set --local path .bundle
           - ruby -v
@@ -137,28 +158,30 @@ steps:
           - bundle exec rails --version
           - bundle exec rake test:rails
 
-      - label: ":ruby: Ruby 4.0 +GC.stress"
+      - label: ":ruby: Ruby 4.1 +GC.stress"
         agents:
           queue: macos
         env:
           RUBY_GC_STRESS: "1"
         commands:
-          - brew install --quiet ruby@4.0
-          - export PATH="$(brew --prefix ruby@4.0)/bin:$$PATH"
+          - brew install --quiet mise
+          - mise install ruby@4.1
+          - export PATH="$(mise where ruby@4.1)/bin:$$PATH"
           - bundle config set --local path .bundle
           - ruby -v
           - bundle install
           - bundle exec rake ci
 
-      - label: ":ruby: Ruby 4.0 +YJIT +GC.stress"
+      - label: ":ruby: Ruby 4.1 +YJIT +GC.stress"
         agents:
           queue: macos
         env:
           RUBY_YJIT_ENABLE: "1"
           RUBY_GC_STRESS: "1"
         commands:
-          - brew install --quiet ruby@4.0
-          - export PATH="$(brew --prefix ruby@4.0)/bin:$$PATH"
+          - brew install --quiet mise
+          - mise install ruby@4.1
+          - export PATH="$(mise where ruby@4.1)/bin:$$PATH"
           - bundle config set --local path .bundle
           - ruby -v
           - bundle install
