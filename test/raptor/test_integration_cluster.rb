@@ -127,7 +127,7 @@ module Raptor
       assert stats.first[:booted]
       assert_operator stats.first[:requests], :>=, 3
       assert_operator stats.first[:pid], :>, 0
-      assert_in_delta Time.now.to_f, stats.first[:last_checkin], 5
+      assert_in_delta Time.now.to_f, stats.first[:last_checkin], scaled_timeout(5)
     ensure
       stop_cluster(cluster_pid)
     end
@@ -179,19 +179,19 @@ module Raptor
       cluster_pid = fork { without_output { cluster.run } }
       cluster.instance_variable_get(:@binder).close
 
-      original_pid = Timeout.timeout(5) { Integer(events.gets) }
+      original_pid = with_timeout { Integer(events.gets) }
       Process.kill("KILL", original_pid)
-      assert_equal "fork\n", Timeout.timeout(5) { events.gets }
+      assert_equal "fork\n", with_timeout { events.gets }
       client = UNIXSocket.new(socket_path)
       client.write("GET /stats HTTP/1.0\r\n")
-      replacement_pid = Timeout.timeout(5) { Integer(events.gets) }
+      replacement_pid = with_timeout { Integer(events.gets) }
       client.write("\r\n")
-      response = Timeout.timeout(2) { client.read }
+      response = with_timeout(2) { client.read }
       stats = JSON.parse(response.split("\r\n\r\n", 2).last, symbolize_names: true)
 
       refute_equal original_pid, replacement_pid
       assert_equal replacement_pid, stats.dig(:worker_status, 0, :pid)
-      response = Timeout.timeout(2) { raw_unix_request(socket_path, "GET /stats HTTP/1.0\r\n\r\n") }
+      response = with_timeout(2) { raw_unix_request(socket_path, "GET /stats HTTP/1.0\r\n\r\n") }
       stats = JSON.parse(response.split("\r\n\r\n", 2).last, symbolize_names: true)
       assert_equal replacement_pid, stats.dig(:worker_status, 0, :pid)
     ensure
@@ -396,13 +396,13 @@ module Raptor
       client_socket.write("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
 
       response = +""
-      Timeout.timeout(5) do
+      with_timeout do
         response << client_socket.readpartial(1024) until response.include?("Hello, World!")
       end
 
       wait_for_booted_worker_pid(stats_path, except: original_pid)
 
-      assert_nil Timeout.timeout(5) { client_socket.read(1) }
+      assert_nil with_timeout { client_socket.read(1) }
     ensure
       client_socket&.close
       stop_cluster(cluster_pid)
@@ -441,7 +441,7 @@ module Raptor
     def test_worker_drain_timeout_force_kills_hanging_app_threads
       @options[:rackup] = fixture_path("slow_path.ru")
       @options[:worker_drain_timeout] = 1
-      @options[:worker_shutdown_timeout] = 5
+      @options[:worker_shutdown_timeout] = GC.stress ? 20 : 5
 
       cluster = without_output { Cluster.new(@options) }
       server_port = cluster.instance_variable_get(:@server_port)
@@ -460,7 +460,7 @@ module Raptor
       cluster_pid = nil
       elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
 
-      assert_operator elapsed, :<, 4
+      assert_operator elapsed, :<, @options[:worker_shutdown_timeout] - 1
     ensure
       client_socket&.close
       stop_cluster(cluster_pid)
@@ -499,7 +499,7 @@ module Raptor
 
       client_thread.join
 
-      assert_operator elapsed, :<, 2
+      assert_operator elapsed, :<, scaled_timeout(2)
     ensure
       client_socket&.close
       stop_cluster(cluster_pid)
@@ -564,7 +564,7 @@ module Raptor
         end
         report.close
 
-        Timeout.timeout(10) do
+        with_timeout(10) do
           assert_equal "#{cluster_pid}:#{cluster_pid}\n", events.readline
           assert_includes events.readline, "#{failure} failed"
           assert_predicate Process.waitpid2(cluster_pid).last, :success?
@@ -589,9 +589,9 @@ module Raptor
 
     def test_systemd_ready_waits_for_all_workers_while_plugin_remains_available
       with_systemd_boot_barriers do |cluster, pid, notify, hooks, releases, plugin_path|
-        2.times { Timeout.timeout(10) { hooks.gets } }
+        2.times { with_timeout(10) { hooks.gets } }
 
-        stats = Timeout.timeout(5) do
+        stats = with_timeout do
           UNIXSocket.open(plugin_path) { |socket| JSON.parse(socket.gets, symbolize_names: true) }
         end
         assert_equal pid, stats[:pid]
@@ -603,7 +603,7 @@ module Raptor
         refute notify.wait_readable(0.3), "one booted worker is not enough"
 
         releases[1].write("r")
-        assert notify.wait_readable(10), "READY was not sent after all workers booted"
+        assert notify.wait_readable(scaled_timeout(10)), "READY was not sent after all workers booted"
         assert_equal "READY=1\nMAINPID=#{pid}", notify.recv(1024)
         refute notify.wait_readable(0.3), "READY must be sent exactly once"
       end
@@ -611,9 +611,9 @@ module Raptor
 
     def test_systemd_ready_waits_for_replacement_after_boot_hook_failure
       with_systemd_boot_barriers do |cluster, pid, notify, hooks, releases, _plugin_path|
-        workers = 2.times.map { Timeout.timeout(10) { hooks.gets.split(":").map(&:to_i) } }.to_h
+        workers = 2.times.map { with_timeout(10) { hooks.gets.split(":").map(&:to_i) } }.to_h
         releases[0].write("f")
-        replacement_index, replacement_pid = Timeout.timeout(10) { hooks.gets.split(":").map(&:to_i) }
+        replacement_index, replacement_pid = with_timeout(10) { hooks.gets.split(":").map(&:to_i) }
         assert_equal 0, replacement_index
         refute_equal workers[0], replacement_pid
 
@@ -622,7 +622,7 @@ module Raptor
         refute notify.wait_readable(0.3), "a failed boot hook must not make the cluster ready"
 
         releases[0].write("r")
-        assert notify.wait_readable(10), "READY was not sent after the replacement booted"
+        assert notify.wait_readable(scaled_timeout(10)), "READY was not sent after the replacement booted"
         assert_equal "READY=1\nMAINPID=#{pid}", notify.recv(1024)
         refute notify.wait_readable(0.3), "READY must be sent exactly once"
       end
@@ -630,11 +630,11 @@ module Raptor
 
     def test_systemd_ready_rejects_a_stale_booted_slot_during_replacement
       with_systemd_boot_barriers do |cluster, pid, notify, hooks, releases, _plugin_path|
-        workers = 2.times.map { Timeout.timeout(10) { hooks.gets.split(":").map(&:to_i) } }.to_h
+        workers = 2.times.map { with_timeout(10) { hooks.gets.split(":").map(&:to_i) } }.to_h
         releases[0].write("r")
         stale = wait_until { cluster.stats[0] if cluster.stats[0][:booted] }
         Process.kill("KILL", workers[0])
-        replacement_index, replacement_pid = Timeout.timeout(10) { hooks.gets.split(":").map(&:to_i) }
+        replacement_index, replacement_pid = with_timeout(10) { hooks.gets.split(":").map(&:to_i) }
         assert_equal 0, replacement_index
         refute_equal workers[0], replacement_pid
 
@@ -646,7 +646,7 @@ module Raptor
         refute notify.wait_readable(0.3), "the previous PID's booted slot must not count as ready"
 
         releases[0].write("r")
-        assert notify.wait_readable(10), "READY was not sent after the current workers booted"
+        assert notify.wait_readable(scaled_timeout(10)), "READY was not sent after the current workers booted"
         assert_equal "READY=1\nMAINPID=#{pid}", notify.recv(1024)
         refute notify.wait_readable(0.3), "READY must be sent exactly once"
       end
@@ -713,7 +713,7 @@ module Raptor
       cluster.instance_variable_get(:@binder).close
       read_stats = ->(operation = "s") do
         command.write(operation)
-        JSON.parse(Timeout.timeout(5) { snapshots.readline }, symbolize_names: true)
+        JSON.parse(with_timeout { snapshots.readline }, symbolize_names: true)
       end
       wait_for_server(port)
       initial = wait_until do
@@ -727,7 +727,7 @@ module Raptor
 
       clients = Array.new(2) { TCPSocket.new("127.0.0.1", port) }
       clients.first.write("GET /hold HTTP/1.0\r\n\r\n")
-      assert_equal "entered\n", Timeout.timeout(5) { entered.readline }
+      assert_equal "entered\n", with_timeout { entered.readline }
       clients.last.write("GET /hold HTTP/1.0\r\n\r\n")
       busy = wait_until do
         data = read_stats.call
@@ -738,11 +738,11 @@ module Raptor
       assert_equal 1, busy.dig(:stats, :busy_threads)
       assert_equal 0, busy.dig(:stats, :pool_capacity)
       resume.write("r")
-      assert_includes Timeout.timeout(5) { clients.first.read }, "ok"
-      assert_equal "entered\n", Timeout.timeout(5) { entered.readline }
+      assert_includes with_timeout { clients.first.read }, "ok"
+      assert_equal "entered\n", with_timeout { entered.readline }
       refute read_stats.call[:idle]
       resume.write("r")
-      assert_includes Timeout.timeout(5) { clients.last.read }, "ok"
+      assert_includes with_timeout { clients.last.read }, "ok"
       wait_until { read_stats.call[:idle] }
 
       stream = TCPSocket.new("127.0.0.1", port)
@@ -754,7 +754,7 @@ module Raptor
       refute streaming[:idle]
       assert_equal 0, streaming.dig(:stats, :backlog)
       read_stats.call("c")
-      assert_includes Timeout.timeout(5) { stream.read }, "200 OK"
+      assert_includes with_timeout { stream.read }, "200 OK"
       wait_until { read_stats.call[:idle] }
     ensure
       resume&.close unless resume&.closed?
@@ -842,7 +842,7 @@ module Raptor
       original = wait_until { cluster.stats.first[:pid] if cluster.stats.first[:booted] }
       Process.kill("URG", cluster_pid)
 
-      Timeout.timeout(20) do
+      with_timeout(20) do
         event, seed_pid, auxiliary_port = events.readline.strip.split(":")
         assert_equal "ready", event
         assert_equal original, seed_pid.to_i
@@ -896,7 +896,7 @@ module Raptor
       cluster.instance_variable_get(:@binder).close
       wait_for_server(port)
 
-      Timeout.timeout(15) do
+      with_timeout(15) do
         worker_pid = events.readline.split(":").last.to_i
         ["KILL", "TERM"].each do |signal|
           Process.kill(signal, worker_pid)
@@ -933,8 +933,8 @@ module Raptor
       events, report = IO.pipe
       @options[:threads] = 2
       @options[:max_threads] = 2
-      @options[:worker_drain_timeout] = 3
-      @options[:worker_shutdown_timeout] = 5
+      @options[:worker_drain_timeout] = scaled_timeout(3)
+      @options[:worker_shutdown_timeout] = scaled_timeout(5)
       @options[:after_worker_drain] = [proc do
         report.puts "drained"
         sleep 0.5
@@ -970,7 +970,7 @@ module Raptor
       detached = TCPSocket.new("127.0.0.1", port)
       request = TCPSocket.new("127.0.0.1", port)
 
-      Timeout.timeout(10) do
+      with_timeout(10) do
         detached.write("GET /detached HTTP/1.0\r\n\r\n")
         assert_equal "detached opened\n", events.readline
         request.write("GET /hold HTTP/1.0\r\n\r\n")
@@ -1011,7 +1011,7 @@ module Raptor
       worker_pid = wait_until { cluster.stats.first[:pid] if cluster.stats.first[:booted] }
 
       Process.kill("TERM", cluster_pid)
-      Timeout.timeout(10) do
+      with_timeout(10) do
         assert_equal "0:#{worker_pid}:#{Signal.list["KILL"]}\n", events.readline
         assert_predicate Process.waitpid2(cluster_pid).last, :success?
         cluster_pid = nil
@@ -1041,7 +1041,7 @@ module Raptor
       original_pid = wait_until { cluster.stats.first[:pid] if cluster.stats.first[:booted] }
 
       Process.kill("URG", cluster_pid)
-      Timeout.timeout(15) do
+      with_timeout(15) do
         assert_equal "seed:#{original_pid}\n", events.readline
         wait_until { cluster.stats.first[:pid] != original_pid && cluster.stats.first[:booted] }
         replacement_pid = cluster.stats.first[:pid]
@@ -1093,7 +1093,7 @@ module Raptor
         IO::Event::Selector.default.prepend(Module.new do
           define_method(:select) do |*args, &block|
             Thread.current[:_test_select_count] = (Thread.current[:_test_select_count] || 0) + 1
-            raise "injected reactor failure" if Thread.current[:_test_select_count] == 1
+            Kernel.raise "injected reactor failure" if Thread.current[:_test_select_count] == 1
 
             super(*args, &block)
           end
@@ -1145,8 +1145,8 @@ module Raptor
     def assert_worker_drain_order(detached:, timeout: false)
       events, report = IO.pipe
       release, resume = IO.pipe
-      @options[:worker_drain_timeout] = timeout ? 1 : 5
-      @options[:worker_shutdown_timeout] = 15
+      @options[:worker_drain_timeout] = timeout ? 1 : scaled_timeout(5)
+      @options[:worker_shutdown_timeout] = scaled_timeout(15)
       @options[:before_worker_shutdown] = [proc { report.puts "before" }]
       @options[:after_worker_drain] = [
         proc { |index| report.puts "after:#{index}:#{Process.pid}" },
@@ -1195,7 +1195,7 @@ module Raptor
       client = TCPSocket.new("127.0.0.1", port)
       client.write("GET /hold HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
 
-      Timeout.timeout(15) do
+      with_timeout(15) do
         assert_equal "opened\n", events.readline
         Process.kill("TERM", cluster_pid)
         assert_equal "before\n", events.readline
@@ -1291,7 +1291,7 @@ module Raptor
       client_socket = nil
       original_pid = nil
       2.times do |boot|
-        worker_pid, index = Timeout.timeout(10) { hook_reader.gets.split(":").map(&:to_i) }
+        worker_pid, index = with_timeout(10) { hook_reader.gets.split(":").map(&:to_i) }
         assert_equal 0, index
         refute_equal original_pid, worker_pid if original_pid
         original_pid ||= worker_pid
@@ -1305,8 +1305,8 @@ module Raptor
         refute app_reader.wait_readable(0.5), "boot #{boot}: request entered the app before the hook completed"
 
         release_writer.write("r")
-        assert_equal "a", Timeout.timeout(5) { app_reader.read(1) }
-        response = Timeout.timeout(5) { client_socket.read }
+        assert_equal "a", with_timeout { app_reader.read(1) }
+        response = with_timeout { client_socket.read }
         assert_match(%r{\AHTTP/1\.1 200 OK}, response)
         assert_equal ["first", 0, "last"], JSON.parse(response.split("\r\n\r\n", 2).last)
         client_socket.close

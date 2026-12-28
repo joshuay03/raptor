@@ -57,7 +57,7 @@ module Raptor
       ensure
         stopped << true
       end
-      Timeout.timeout(5) { started.pop }
+      with_timeout { started.pop }
 
       error = assert_raises(RuntimeError) { plugin.shutdown }
 
@@ -86,19 +86,19 @@ module Raptor
         cleaning << true
         release.pop
       end
-      Timeout.timeout(5) { started.pop }
+      with_timeout { started.pop }
 
       shutdown = Thread.new do
         plugin.shutdown
       rescue RuntimeError => error
         error
       end
-      Timeout.timeout(5) { cleaning.pop }
+      with_timeout { cleaning.pop }
       wait_until { shutdown.stop? }
 
       assert_predicate shutdown, :alive?, "Shutdown returned before background cleanup finished"
       release << true
-      error = Timeout.timeout(5) { shutdown.value }
+      error = with_timeout { shutdown.value }
 
       assert_equal "exporter failed", error.message
       refute worker.alive?

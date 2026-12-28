@@ -62,7 +62,7 @@ module Raptor
       assert_equal @cluster_pid, busy[:pid]
       assert_equal 1, busy.dig(:stats, :booted_workers)
       File.write(@release_path, "")
-      assert_match(/200 OK/, Timeout.timeout(5) { blocked.value })
+      assert_match(/200 OK/, with_timeout { blocked.value })
 
       original_pid = plugin_stats.dig(:stats, :worker_status, 0, :pid)
       Process.kill("KILL", original_pid)
@@ -81,7 +81,7 @@ module Raptor
       refute_path_exists @socket_path
     ensure
       File.write(@release_path, "")
-      blocked&.join(5)
+      blocked&.join(scaled_timeout(5))
     end
 
     def test_hot_restart_stops_the_old_plugin_and_rebinds_in_the_same_master
@@ -109,7 +109,7 @@ module Raptor
       control_path = File.join(@directory, "control.sock")
       listener = UNIXServer.new(control_path)
       start_cluster(settings: { fail_start: true, fail_stop: true }, control_url: "unix://#{control_path}")
-      status = Timeout.timeout(10) { Process.waitpid2(@cluster_pid).last }
+      status = with_timeout(10) { Process.waitpid2(@cluster_pid).last }
       @cluster_pid = nil
 
       refute status.success?
@@ -155,7 +155,7 @@ module Raptor
       end
       assert_equal @cluster_pid, busy[:pid]
       File.write(@release_path, "")
-      requests.each { |request| assert_match(/200 OK/, Timeout.timeout(5) { request.value }) }
+      requests.each { |request| assert_match(/200 OK/, with_timeout { request.value }) }
 
       Process.kill("KILL", original_pids.first)
       replacement = wait_for_ready(except: original_pids.first)
@@ -165,7 +165,7 @@ module Raptor
         data = plugin_stats
         pids = data.dig(:stats, :worker_status).map { |worker| worker[:pid] }
         data if data.dig(:stats, :booted_workers) == 2 && (pids & original_pids).empty?
-      rescue Errno::ECONNRESET, EOFError
+      rescue Errno::ECONNRESET, Errno::EPIPE, EOFError
         false
       end
       assert_app_response
@@ -181,7 +181,7 @@ module Raptor
       UNIXServer.open(@socket_path) { |listener| assert_kind_of UNIXServer, listener }
     ensure
       File.write(@release_path, "")
-      requests&.each { |request| request.join(5) }
+      requests&.each { |request| request.join(scaled_timeout(5)) }
     end
 
     def test_embedded_listener_remains_available_during_seed_reforks
@@ -243,7 +243,7 @@ module Raptor
     end
 
     def plugin_stats
-      Timeout.timeout(3) do
+      with_timeout(3) do
         if @plugin == :fixture_rack_listener
           response = raw_unix_request(@socket_path, "GET / HTTP/1.0\r\n\r\n")
           raise EOFError if response.empty?
@@ -260,7 +260,7 @@ module Raptor
         data = plugin_stats
         worker = data.dig(:stats, :worker_status, 0)
         data if worker && worker[:booted] && worker[:pid] != except && data.dig(:stats, :booted_workers) == @worker_count
-      rescue Errno::ENOENT, Errno::ECONNREFUSED, Errno::ECONNRESET, EOFError
+      rescue Errno::ENOENT, Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::EPIPE, EOFError
         false
       end
     end

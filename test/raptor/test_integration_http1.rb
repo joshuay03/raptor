@@ -15,7 +15,7 @@ module Raptor
         assert_equal 200, response.code.to_i
         assert_equal "Hello, World!", response.body
         assert_equal "text/plain", response["content-type"]
-        assert_in_delta Time.now.to_i, Time.httpdate(response["date"]).to_i, 5
+        assert_in_delta Time.now.to_i, Time.httpdate(response["date"]).to_i, scaled_timeout(5)
       end
     end
 
@@ -114,7 +114,7 @@ module Raptor
       with_server do |uri|
         ["*", "example.com:443", "/a%zz", "/?q=%zz", "/a\\b", "ftp://example.com/x", "http://:80/x",
           "http://a@b@example.com/x", "http://user%zz@example.com/x", "/caf\xC3\xA9"].each do |target|
-          response = Timeout.timeout(5) do
+          response = with_timeout do
             raw_request(uri, "GET #{target} HTTP/1.1\r\nHost: localhost\r\n\r\n" \
               "GET /next HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
           end
@@ -370,7 +370,7 @@ module Raptor
               remaining -= length
             end
             "\r\n0\r\nChecksum: ignored\r\n\r\n".each_byte { |byte| socket.write(byte.chr) } if chunked
-            response = Timeout.timeout(5) { socket.read }
+            response = with_timeout { socket.read }
             expected_class = size > 65_536 ? "Tempfile" : "StringIO"
 
             assert_match(/200 OK/, response)
@@ -395,11 +395,7 @@ module Raptor
           socket.write("POST / HTTP/1.1\r\nHost: localhost\r\n#{framing}\r\n\r\n")
           socket.write("100000\r\n") if chunked
           socket.write(marker + "x" * 131_072)
-          path = wait_until do
-            Dir.glob(File.join(Dir.tmpdir, "raptor-body*")).find do |candidate|
-              File.open(candidate, "rb") { |file| file.read(marker.bytesize) == marker } rescue false
-            end
-          end
+          path = wait_for_spooled_body(marker, min_size: 65_536)
 
           assert_operator File.size(path), :>=, 65_536
           refute socket.wait_readable(0)
@@ -413,7 +409,11 @@ module Raptor
     end
 
     def test_rejected_chunked_uploads_remove_spooled_bodies
-      @options[:connection] = @options[:connection].merge(body_spool_threshold: 4096, max_body_size: 262_144, chunk_data_timeout: 1)
+      @options[:connection] = @options[:connection].merge(
+        body_spool_threshold: 4096,
+        max_body_size: 262_144,
+        chunk_data_timeout: scaled_timeout(1)
+      )
       marker = "raptor-rejected-upload-#{Process.pid}-#{object_id}"
 
       with_server do |uri|
@@ -422,13 +422,9 @@ module Raptor
           socket = TCPSocket.new(uri.host, uri.port)
           bytes = marker + "x" * 131_072
           socket.write("POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n#{bytes.bytesize.to_s(16)}\r\n#{bytes}\r\n")
-          path = wait_until do
-            Dir.glob(File.join(Dir.tmpdir, "raptor-body*")).find do |candidate|
-              File.open(candidate, "rb") { |file| file.read(marker.bytesize) == marker } rescue false
-            end
-          end
+          path = wait_for_spooled_body(marker)
           socket.write(ending) if ending
-          response = Timeout.timeout(5) { socket.read }
+          response = with_timeout { socket.read }
 
           assert_match(/HTTP\/1.1 #{status}/, response)
           wait_until { !File.exist?(path) }
@@ -484,10 +480,10 @@ module Raptor
         )
 
         expected = Http1::CONTINUE_RESPONSE
-        assert_equal expected, Timeout.timeout(5) { socket.read(expected.bytesize) }
+        assert_equal expected, with_timeout { socket.read(expected.bytesize) }
 
         socket.write("hello")
-        response = Timeout.timeout(5) { socket.read }
+        response = with_timeout { socket.read }
 
         assert_match(%r{\AHTTP/1\.1 200}, response)
         assert_includes response, "hello"
@@ -582,7 +578,7 @@ module Raptor
 
       with_server do |uri|
         { "/short" => "hello", "/long" => "hel" }.each do |path, body|
-          response = Timeout.timeout(5) do
+          response = with_timeout do
             raw_request(uri, "GET #{path} HTTP/1.1\r\nHost: localhost\r\n\r\n" \
               "GET /next HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
           end
@@ -618,7 +614,7 @@ module Raptor
       end
 
       with_server do |uri|
-        response = Timeout.timeout(5) do
+        response = with_timeout do
           raw_request(uri, "GET /reset HTTP/1.1\r\nHost: localhost\r\n\r\n" \
             "GET /after HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
         end
@@ -669,7 +665,7 @@ module Raptor
 
     def test_http10_unknown_length_response_closes_despite_keepalive_request
       with_server("enumerable_body.ru") do |uri|
-        response = Timeout.timeout(5) do
+        response = with_timeout do
           raw_request(uri, "GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n")
         end
 
@@ -681,7 +677,7 @@ module Raptor
 
     def test_callable_only_body
       with_server("enumerable_body.ru") do |uri|
-        response = Timeout.timeout(5) do
+        response = with_timeout do
           raw_request(uri, "GET /stream HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
         end
 
@@ -736,11 +732,11 @@ module Raptor
         socket = TCPSocket.new(uri.host, uri.port)
         socket.write("GET /first HTTP/1.1\r\nHost: #{uri.host}:#{uri.port}\r\n\r\n")
         response = +""
-        Timeout.timeout(5) do
+        with_timeout do
           response << socket.readpartial(1024) until response.include?("\r\n\r\n")
         end
         socket.write("GET /second HTTP/1.1\r\nHost: #{uri.host}:#{uri.port}\r\nConnection: close\r\n\r\n")
-        response << Timeout.timeout(5) { socket.read }
+        response << with_timeout { socket.read }
 
         assert_equal 2, response.scan(%r{HTTP/1\.1 200}).size
         assert_equal 2, response.scan("5\r\nfirst\r\n7\r\n second\r\n").size
@@ -846,7 +842,7 @@ module Raptor
       with_server do |uri|
         socket = TCPSocket.new(uri.host, uri.port)
         socket.write("GET /upgrade HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive, UpGrAdE\r\nUpgrade: other, CUSTOM/2\r\n\r\n")
-        head = Timeout.timeout(5) { socket.gets("\r\n\r\n") }
+        head = with_timeout { socket.gets("\r\n\r\n") }
 
         assert_match(%r{\AHTTP/1.1 101 }, head)
         assert_match(/\r\nconnection: upgrade\r\n/i, head)
@@ -854,7 +850,7 @@ module Raptor
         refute_match(/content-length|transfer-encoding/i, head)
 
         socket.write("ping")
-        assert_equal "PING", Timeout.timeout(5) { socket.read }
+        assert_equal "PING", with_timeout { socket.read }
       ensure
         socket&.close
       end
@@ -892,7 +888,7 @@ module Raptor
           "/no-offer" => ["HTTP/1.1", "Connection: upgrade"],
           "/no-connection" => ["HTTP/1.1", "Upgrade: custom"]
         }.each do |path, (protocol, fields)|
-          response = Timeout.timeout(5) do
+          response = with_timeout do
             raw_request(uri, "GET #{path} #{protocol}\r\nHost: localhost\r\n#{fields}\r\n\r\n" \
               "GET /after HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
           end
@@ -934,7 +930,7 @@ module Raptor
 
       with_server do |uri|
         ["array", "enumerable", "detached"].each do |kind|
-          response = Timeout.timeout(5) do
+          response = with_timeout do
             raw_request(uri, "CONNECT example.com:443 HTTP/1.1\r\nHost: #{kind}\r\n\r\n")
           end
           head, body = response.split("\r\n\r\n", 2)
@@ -960,12 +956,12 @@ module Raptor
       with_server do |uri|
         socket = TCPSocket.new(uri.host, uri.port)
         socket.write("CONNECT example.com:443 HTTP/1.1\r\nHost: localhost\r\n\r\n")
-        head = Timeout.timeout(5) { socket.gets("\r\n\r\n") }
+        head = with_timeout { socket.gets("\r\n\r\n") }
         assert_match(%r{\AHTTP/1.1 200 }, head)
         refute_match(/content-length|transfer-encoding/i, head)
 
         socket.write("ping")
-        assert_equal "PING", Timeout.timeout(5) { socket.read }
+        assert_equal "PING", with_timeout { socket.read }
       ensure
         socket&.close
       end
@@ -975,7 +971,7 @@ module Raptor
       @options[:app] = proc { |_env| [403, {}, ["refused"]] }
 
       with_server do |uri|
-        response = Timeout.timeout(5) do
+        response = with_timeout do
           raw_request(uri, "CONNECT example.com:443 HTTP/1.1\r\nHost: localhost\r\n\r\n" \
             "GET /after HTTP/1.1\r\nHost: localhost\r\n\r\n")
         end
@@ -1024,7 +1020,7 @@ module Raptor
         socket = TCPSocket.new(uri.host, uri.port)
         socket.write("GET / HTTP/1.1\r\nHost: #{uri.host}:#{uri.port}\r\n\r\n")
         first_response = +""
-        Timeout.timeout(5) do
+        with_timeout do
           first_response << socket.readpartial(1024) until first_response.end_with?("\r\n\r\n")
         end
 
@@ -1035,7 +1031,7 @@ module Raptor
           "Connection: close\r\n\r\n" \
           "5\r\nhello\r\n0\r\n\r\n"
         )
-        response = Timeout.timeout(5) { socket.read }
+        response = with_timeout { socket.read }
 
         assert_match(/200 OK/, first_response)
         assert_match(/200 OK.*\r\n\r\nhello\z/m, response)
@@ -1086,7 +1082,7 @@ module Raptor
           ["keep-alive, close", "ClOsE,\tkeep-alive", "keep-alive\r\nConnection: close"].each do |value|
             request = "GET /first #{protocol}\r\nHost: localhost\r\nConnection: #{value}\r\n\r\n" \
               "GET /second #{protocol}\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-            response = Timeout.timeout(5) { raw_request(uri, request) }
+            response = with_timeout { raw_request(uri, request) }
 
             assert_equal 1, response.scan("200 OK").length
             assert_includes response, "/first"
@@ -1102,7 +1098,7 @@ module Raptor
         ["HTTP/1.1", "HTTP/1.0"].each do |protocol|
           request = "GET / #{protocol}\r\nHost: localhost\r\nConnection: x-close,\tKeEp-AlIvE \r\n\r\n" \
             "GET / #{protocol}\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-          response = Timeout.timeout(5) { raw_request(uri, request) }
+          response = with_timeout { raw_request(uri, request) }
 
           assert_equal 2, response.scan("200 OK").length
           assert_includes response, "connection: keep-alive"
@@ -1115,7 +1111,7 @@ module Raptor
 
       with_server do |uri|
         socket = TCPSocket.new(uri.host, uri.port)
-        response = Timeout.timeout(5) { socket.read }
+        response = with_timeout { socket.read }
 
         assert_match(/408 Request Timeout/, response)
       ensure
@@ -1158,7 +1154,7 @@ module Raptor
       with_server("error_500.ru") do |uri|
         response = Net::HTTP.get_response(uri)
 
-        result = Timeout.timeout(5) { reader.gets }
+        result = with_timeout { reader.gets }
 
         assert_equal "/:RuntimeError\n", result
         assert_equal "503", response.code
@@ -1246,9 +1242,9 @@ module Raptor
       with_server do |uri|
         socket = TCPSocket.new(uri.host, uri.port)
         socket.write("GET /hijack HTTP/1.0\r\n\r\n")
-        assert_equal "handoff failed\n", Timeout.timeout(5) { reader.gets }
+        assert_equal "handoff failed\n", with_timeout { reader.gets }
         assert_equal "released", Net::HTTP.get(URI.join(uri, "/release"))
-        assert_equal "HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nowned", Timeout.timeout(5) { socket.read }
+        assert_equal "HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nowned", with_timeout { socket.read }
       end
     ensure
       socket&.close
@@ -1306,12 +1302,12 @@ module Raptor
         long_path = "/#{"a" * (13 * 1024)}"
         socket.write("GET / HTTP/1.1\r\nHost: #{uri.host}:#{uri.port}\r\n\r\n")
         first_response = +""
-        Timeout.timeout(5) do
+        with_timeout do
           first_response << socket.readpartial(1024) until first_response.include?("Hello, World!")
         end
 
         socket.write("GET #{long_path} HTTP/1.1\r\nHost: #{uri.host}:#{uri.port}\r\nConnection: close\r\n\r\n")
-        response = Timeout.timeout(5) { socket.read }
+        response = with_timeout { socket.read }
 
         assert_match(/200 OK/, first_response)
         assert_match(/400 Bad Request/, response)
@@ -1328,7 +1324,7 @@ module Raptor
         socket.write("GET /aa")
         sleep 0.1
         socket.write("#{"a" * (13 * 1024)} HTTP/1.1\r\nHost: #{uri.host}:#{uri.port}\r\nConnection: close\r\n\r\n")
-        response = Timeout.timeout(5) { socket.read }
+        response = with_timeout { socket.read }
 
         assert_match(/400 Bad Request/, response)
 
@@ -1448,7 +1444,7 @@ module Raptor
         ["Content_Length: 1", "Transfer_Encoding: chunked"].each do |alias_header|
           ["", "Content-Length: 1\r\n"].each do |canonical|
             request = "POST / HTTP/1.1\r\nHost: example.com\r\n#{canonical}#{alias_header}\r\nExpect: 100-continue\r\n\r\n"
-            response = Timeout.timeout(5) { raw_request(uri, request) }
+            response = with_timeout { raw_request(uri, request) }
 
             assert_match(%r{\AHTTP/1.1 400 Bad Request}, response)
             refute_includes response, "100 Continue"
@@ -1480,7 +1476,7 @@ module Raptor
             socket = TCPSocket.new(uri.host, uri.port)
             if path == :keepalive
               socket.write("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n")
-              assert_match(/200 OK/, Timeout.timeout(5) { socket.gets("\r\n\r\n") })
+              assert_match(/200 OK/, with_timeout { socket.gets("\r\n\r\n") })
             elsif path == :fragmented
               socket.write("POST / HTTP/1.1\r\nHost: localhost\r\n")
               refute socket.wait_readable(0.05), "headers are not complete yet"
@@ -1495,7 +1491,7 @@ module Raptor
               request += "0\r\n\r\nGET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
             end
             socket.write(request)
-            response = Timeout.timeout(5) { socket.read }
+            response = with_timeout { socket.read }
             context = "#{path}: #{header}"
             assert_match(%r{\AHTTP/1\.1 #{status} }, response, context)
             assert_match(/\r\nconnection: close\r\n/i, response, context)
@@ -1511,7 +1507,7 @@ module Raptor
       @options[:app] = proc { |_env| [200, {}, ["dispatched"]] }
 
       with_server do |uri|
-        response = Timeout.timeout(5) do
+        response = with_timeout do
           raw_request(uri, "POST / HTTP/1.0\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n" \
             "1\r\nx\r\n0\r\n\r\nGET /after HTTP/1.0\r\n\r\n")
         end
@@ -1528,7 +1524,7 @@ module Raptor
         [",chunked", "chunked,", ", ,chunked, ,"].each do |encoding|
           request = "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: #{encoding}\r\n" \
             "Connection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
-          response = Timeout.timeout(5) { raw_request(uri, request) }
+          response = with_timeout { raw_request(uri, request) }
 
           assert_match(%r{\AHTTP/1.1 200 }, response)
           assert_equal "hello", response.split("\r\n\r\n", 2).last
@@ -1556,7 +1552,7 @@ module Raptor
         ["XX", "\rX"].each do |delimiter|
           request = "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n" \
             "1\r\nA#{delimiter}0\r\n\r\nGET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-          response = Timeout.timeout(5) { raw_request(uri, request) }
+          response = with_timeout { raw_request(uri, request) }
 
           assert_match(%r{\AHTTP/1.1 400 Bad Request}, response)
           refute_includes response, "200 OK"
@@ -1585,11 +1581,11 @@ module Raptor
         ["8;", "0;", "0\r\nX-Trailer: "].each do |prefix|
           socket = TCPSocket.new(uri.host, uri.port)
           socket.write("POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\n\r\n")
-          assert_equal "HTTP/1.1 100 Continue\r\n\r\n", Timeout.timeout(5) { socket.gets("\r\n\r\n") }
+          assert_equal "HTTP/1.1 100 Continue\r\n\r\n", with_timeout { socket.gets("\r\n\r\n") }
 
           metadata = prefix + "a" * (HttpParser::MAX_CHUNK_OVERHEAD + 1 - prefix.bytesize)
           metadata.scan(/.{1,257}/m).each { |fragment| socket.write(fragment) }
-          response = Timeout.timeout(5) { socket.read }
+          response = with_timeout { socket.read }
 
           assert_match(%r{\AHTTP/1.1 400 Bad Request}, response)
           refute_includes response, "200 OK"
@@ -1601,6 +1597,16 @@ module Raptor
 
     private
 
+    def wait_for_spooled_body(marker, min_size: 0)
+      wait_until do
+        Dir.glob(File.join(Dir.tmpdir, "raptor-body*")).find do |path|
+          File.open(path, "rb") { |file| file.size >= min_size && file.read(marker.bytesize) == marker }
+        rescue Errno::ENOENT, Errno::EACCES
+          false
+        end
+      end
+    end
+
     def with_unix_server(socket_path, fixture = "hello_world.ru")
       @options.merge!(
         binds: ["unix://#{socket_path}"],
@@ -1611,7 +1617,7 @@ module Raptor
       cluster_pid = fork { without_output { cluster.run } }
       cluster.instance_variable_get(:@binder).close
 
-      Timeout.timeout(10) do
+      with_timeout(10) do
         loop do
           UNIXSocket.new(socket_path).close
           break

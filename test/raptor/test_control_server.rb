@@ -54,7 +54,7 @@ module Raptor
       client = UNIXSocket.new(socket_path)
 
       wait_until(timeout: 1) { server.instance_variable_get(:@client).value }
-      Timeout.timeout(1) { server.shutdown }
+      with_timeout(1) { server.shutdown }
 
       assert_equal "", client.read
     ensure

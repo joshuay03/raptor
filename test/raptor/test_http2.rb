@@ -392,7 +392,7 @@ module Raptor
         refute_operator frames.last.getbyte(4), :anybits?, Http2::FLAG_END_STREAM
 
         flow_control.add_stream_window(1, 5 - window)
-        frames = Timeout.timeout(5) { thread.value }
+        frames = with_timeout { thread.value }
 
         data = frames.select { |frame| frame.getbyte(3) == DATA_FRAME_TYPE }
         assert_equal "abcde", data.map { |frame| frame.byteslice(9..) }.join
@@ -463,10 +463,10 @@ module Raptor
         [200, {}, body]
       end
       thread = Thread.new { perform_stream_request(app, flow_control: flow_control) }
-      Timeout.timeout(5) { started.pop }
+      with_timeout { started.pop }
       wait_until { thread.status == "sleep" }
       flow_control.cancel_stream(1)
-      frames = Timeout.timeout(5) { thread.value }
+      frames = with_timeout { thread.value }
 
       assert_equal [HEADERS_FRAME_TYPE], frames.map { |frame| frame.getbyte(3) }
       assert_equal 2, events.length
@@ -602,7 +602,7 @@ module Raptor
       writer = Http2::Writer.new(write_timeout: Http::WRITE_TIMEOUT)
       big_frame = "x" * (1024 * 1024)
 
-      Timeout.timeout(Http::WRITE_TIMEOUT + 5) do
+      with_timeout(Http::WRITE_TIMEOUT + 5) do
         writer.write_frames(client, [big_frame])
       end
 
@@ -670,7 +670,7 @@ module Raptor
       sleep 0.05
       flow_control.cancel_stream(1)
 
-      assert_raises(Http2::StreamClosedError) { Timeout.timeout(1) { blocked.value } }
+      assert_raises(Http2::StreamClosedError) { with_timeout(1) { blocked.value } }
     end
 
     def test_flow_control_acquire_raises_when_connection_closes
@@ -682,7 +682,7 @@ module Raptor
       sleep 0.05
       flow_control.close
 
-      assert_raises(Http2::StreamClosedError) { Timeout.timeout(1) { blocked.value } }
+      assert_raises(Http2::StreamClosedError) { with_timeout(1) { blocked.value } }
     end
 
     def test_flow_control_set_initial_stream_window_shifts_existing_streams

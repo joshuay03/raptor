@@ -16,7 +16,7 @@ module Raptor
       assert_nil reactor.socket_for(1)
     ensure
       reactor&.shutdown
-      Timeout.timeout(1) { reactor_thread&.join }
+      with_timeout(1) { reactor_thread&.join }
       reader&.close
       socket&.close
     end
@@ -29,13 +29,13 @@ module Raptor
       body.close(trailers: { "x-status" => "complete" })
 
       assert reactor.attach_http1_body(socket, 1, body, http1_state, proc {})
-      response = Timeout.timeout(1) { reader.read }
+      response = with_timeout(1) { reader.read }
 
       assert_equal(("1\r\nx\r\n" * 9) + "0\r\nx-status: complete\r\n\r\n", response)
       assert_predicate body, :closed?
     ensure
       reactor&.shutdown
-      Timeout.timeout(1) { reactor_thread&.join }
+      with_timeout(1) { reactor_thread&.join }
       reader&.close
       socket&.close
     end
@@ -49,13 +49,13 @@ module Raptor
 
       assert reactor.attach_http1_body(socket, 1, body, http1_state, proc {})
       reader.close
-      Timeout.timeout(1) { callbacks.pop.call }
+      with_timeout(1) { callbacks.pop.call }
 
       assert_equal :connection_closed, reason
       assert_predicate body, :closed?
     ensure
       reactor&.shutdown
-      Timeout.timeout(1) { reactor_thread&.join }
+      with_timeout(1) { reactor_thread&.join }
       reader&.close
       socket&.close
     end
@@ -72,14 +72,14 @@ module Raptor
       body.on_open { raise ArgumentError }
 
       assert_raises(ArgumentError) do
-        Timeout.timeout(1) { reactor.attach_http1_body(socket, 1, body, http1_state, proc {}) }
+        with_timeout(1) { reactor.attach_http1_body(socket, 1, body, http1_state, proc {}) }
       end
 
-      assert_same reactor_thread, Timeout.timeout(1) { closed_by.pop }
+      assert_same reactor_thread, with_timeout(1) { closed_by.pop }
       assert_predicate body, :closed?
     ensure
       reactor&.shutdown
-      Timeout.timeout(1) { reactor_thread&.join }
+      with_timeout(1) { reactor_thread&.join }
       reader&.close
       socket&.close
     end
@@ -92,14 +92,14 @@ module Raptor
       body.on_close { |closed| reason = closed }
 
       assert reactor.attach_http1_body(socket, 1, body, http1_state, proc {})
-      Timeout.timeout(1) { reactor.drain_detached_bodies(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.01) }
-      Timeout.timeout(1) { callbacks.pop.call }
+      with_timeout(1) { reactor.drain_detached_bodies(Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.01) }
+      with_timeout(1) { callbacks.pop.call }
 
       assert_equal :shutdown, reason
       assert_predicate body, :closed?
     ensure
       reactor&.shutdown
-      Timeout.timeout(1) { reactor_thread&.join }
+      with_timeout(1) { reactor_thread&.join }
       reader&.close
       socket&.close
     end
@@ -112,7 +112,8 @@ module Raptor
       reactor.send(:register, socket)
       client = reactor.instance_variable_get(:@id_to_timeout)[1]
 
-      assert_in_delta before + 30, client.timeout_at, 0.1
+      after = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      assert_includes before + 30..after + 30, client.timeout_at
 
       reactor.send(:handle_timeout, client, client.timeout_at)
 
@@ -128,16 +129,18 @@ module Raptor
       client = reactor.instance_variable_get(:@id_to_timeout).delete(1)
       reactor.instance_variable_get(:@timeouts).delete!(client)
 
-      assert_in_delta before + 10, client.timeout_at, 0.1
+      after = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      assert_includes before + 10..after + 10, client.timeout_at
 
-      reactor.send(:handle_timeout, client, client.timeout_at)
+      ping_at = client.timeout_at
+      reactor.send(:handle_timeout, client, ping_at)
 
       assert_equal ["ping"], writer.frames
 
       client = reactor.instance_variable_get(:@id_to_timeout).delete(1)
       reactor.instance_variable_get(:@timeouts).delete!(client)
 
-      assert_in_delta before + 15, client.timeout_at, 0.1
+      assert_equal ping_at + 5, client.timeout_at
 
       reactor.send(:handle_timeout, client, client.timeout_at)
 
@@ -186,13 +189,13 @@ module Raptor
       writer.write_frames(socket, [" world"])
       reactor.close_connection(1)
 
-      assert_equal "hello world", Timeout.timeout(1) { reader.read(11) }
-      assert_nil Timeout.timeout(1) { reader.read(1) }
+      assert_equal "hello world", with_timeout(1) { reader.read(11) }
+      assert_nil with_timeout(1) { reader.read(1) }
       assert_same reactor_thread, write_thread
       assert_nil scheduler
     ensure
       reactor&.shutdown
-      Timeout.timeout(1) { reactor_thread&.join }
+      with_timeout(1) { reactor_thread&.join }
       reader&.close
       socket&.close
     end
@@ -220,15 +223,15 @@ module Raptor
 
       writer.write_frames(socket, ["response"])
 
-      assert_equal "res", Timeout.timeout(1) { reader.read(3) }
+      assert_equal "res", with_timeout(1) { reader.read(3) }
       refute reader.wait_readable(0.05)
       reader.write("x")
       reactor.close_connection(1)
 
-      assert_equal "ponse", Timeout.timeout(1) { reader.read }
+      assert_equal "ponse", with_timeout(1) { reader.read }
     ensure
       reactor&.shutdown
-      Timeout.timeout(1) { reactor_thread&.join }
+      with_timeout(1) { reactor_thread&.join }
       reader&.close
       socket&.close
     end
@@ -245,11 +248,11 @@ module Raptor
       expected = (parser.build_frame(:data, 0, 3, "x") * 9) +
         parser.build_frame(:data, Http2::FLAG_END_STREAM, 3, nil)
 
-      assert_equal expected, Timeout.timeout(1) { reader.read(expected.bytesize) }
-      assert_predicate body, :closed?
+      assert_equal expected, with_timeout(1) { reader.read(expected.bytesize) }
+      wait_until { body.closed? }
     ensure
       reactor&.shutdown
-      Timeout.timeout(1) { reactor_thread&.join }
+      with_timeout(1) { reactor_thread&.join }
       reader&.close
       socket&.close
     end
@@ -263,13 +266,13 @@ module Raptor
 
       assert reactor.attach_http2_body(1, 3, body, proc {})
       reactor.cancel_http2_body(1, 3)
-      Timeout.timeout(1) { callbacks.pop.call }
+      with_timeout(1) { callbacks.pop.call }
 
       assert_equal :cancelled, reason
       assert_predicate body, :closed?
     ensure
       reactor&.shutdown
-      Timeout.timeout(1) { reactor_thread&.join }
+      with_timeout(1) { reactor_thread&.join }
       reader&.close
       socket&.close
     end
@@ -285,18 +288,18 @@ module Raptor
 
       assert reactor.attach_http2_body(1, 3, body, proc {}, input: input)
       refute_predicate input, :closed?
-      Timeout.timeout(1) { reactor.drain_detached_bodies(Process.clock_gettime(Process::CLOCK_MONOTONIC)) }
+      with_timeout(1) { reactor.drain_detached_bodies(Process.clock_gettime(Process::CLOCK_MONOTONIC)) }
 
       assert_predicate input, :closed?
       refute File.exist?(path)
-      Timeout.timeout(1) { callbacks.pop.call }
+      with_timeout(1) { callbacks.pop.call }
 
       assert_equal :shutdown, reason
       assert_predicate body, :closed?
     ensure
       input&.close!
       reactor&.shutdown
-      Timeout.timeout(1) { reactor_thread&.join }
+      with_timeout(1) { reactor_thread&.join }
       reader&.close
       socket&.close
     end

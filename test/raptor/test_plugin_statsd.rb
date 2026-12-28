@@ -84,25 +84,25 @@ module Raptor
         snapshot
       end
       @plugin.start(cluster)
-      Timeout.timeout(5) { entered.pop }
+      with_timeout { entered.pop }
       pause = Thread.new { cluster.options[:before_fork].each(&:call) }
       wait_until { pause.stop? }
 
       assert_nil pause.join(0.05)
       release << true
-      Timeout.timeout(5) { pause.join }
+      with_timeout { pause.join }
       assert_includes receive_sample, "raptor.requests:7|c"
       refute @receiver.wait_readable(0.05)
 
       cluster.snapshot = stats([worker(0, 100, 9)])
       cluster.options[:after_fork].each(&:call)
       assert_includes receive_sample, "raptor.requests:2|c"
-      Timeout.timeout(1) { @plugin.stop }
+      with_timeout(1) { @plugin.stop }
       cluster.options[:after_fork].each(&:call)
       refute @receiver.wait_readable(0.05)
     ensure
       release << true if release
-      pause&.join(5)
+      pause&.join(scaled_timeout(5))
     end
 
     def test_fork_callbacks_never_start_an_exporter_in_children_or_seeds
@@ -129,7 +129,7 @@ module Raptor
       end
       ready_w.close
       finish_r.close
-      Timeout.timeout(5) { assert_equal ".", ready_r.read(1) }
+      with_timeout { assert_equal ".", ready_r.read(1) }
       cluster.options[:after_fork].each(&:call)
       3.times { assert_includes receive_sample, "raptor.workers:#{Process.pid}|g" }
       @plugin.stop
@@ -166,7 +166,7 @@ module Raptor
     end
 
     def receive_sample
-      assert @receiver.wait_readable(5)
+      assert @receiver.wait_readable(scaled_timeout(5))
       @receiver.recv(65_535)
     end
 

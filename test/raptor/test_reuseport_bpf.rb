@@ -25,7 +25,7 @@ module Raptor
       server_thread = server.run
       sleep 0.01
       server.stop_accepting
-      Timeout.timeout(1) { server_thread.join }
+      with_timeout(1) { server_thread.join }
 
       assert_equal ReuseportBPF::UNAVAILABLE_LOAD, load(0)
     end
@@ -35,7 +35,7 @@ module Raptor
       ReuseportBPF.mark_unavailable(0)
 
       TCPSocket.open("127.0.0.1", @binder.server_port) { |client| client.write("GET / HTTP/1.1\r\n\r\n") }
-      Timeout.timeout(1) { @listeners.first.accept.close }
+      with_timeout(1) { @listeners.first.accept.close }
 
       assert_equal ReuseportBPF::UNAVAILABLE_LOAD, load(0)
     end

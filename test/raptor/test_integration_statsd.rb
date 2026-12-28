@@ -152,14 +152,14 @@ module Raptor
     end
 
     def next_sample
-      sample = Timeout.timeout(15) { @samples.pop }
+      sample = with_timeout(15) { @samples.pop }
       assert_equal 11, sample.length
       @received << sample
       sample
     end
 
     def sample_until
-      Timeout.timeout(15) do
+      with_timeout(15) do
         loop do
           sample = next_sample
           return sample if yield sample
@@ -173,6 +173,8 @@ module Raptor
 
     def start_cluster(settings = nil, plugins: [:statsd], refork_after: nil, **keywords)
       settings = (settings || {}).merge(keywords)
+      # The separate exporter process runs without GC stress and can outpace the receiver.
+      settings[:interval] = 2 if GC.stress && plugins.include?(:statsd)
       config_path = File.join(@directory, "raptor.rb")
       File.write(config_path, <<~RUBY)
         {
@@ -223,7 +225,7 @@ module Raptor
 
     def stop_and_assert_quiet
       Process.kill("TERM", @cluster_pid)
-      _, status = Timeout.timeout(10) { Process.waitpid2(@cluster_pid) }
+      _, status = with_timeout(10) { Process.waitpid2(@cluster_pid) }
       @cluster_pid = nil
       assert_predicate status, :success?
       @collector.kill.join

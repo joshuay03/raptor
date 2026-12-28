@@ -30,7 +30,7 @@ module Raptor
         assert_equal 1, responses.size
         assert_equal "200", responses[0][:status]
         assert_equal "Hello, World!", responses[0][:body]
-        assert_in_delta Time.now.to_i, Time.httpdate(responses[0][:headers]["date"]).to_i, 5
+        assert_in_delta Time.now.to_i, Time.httpdate(responses[0][:headers]["date"]).to_i, scaled_timeout(5)
       end
     end
 
@@ -114,7 +114,7 @@ module Raptor
       with_http2_server do |port|
         slow_client = TCPSocket.new("127.0.0.1", port)
 
-        responses = Timeout.timeout(10) { http2_get(port, "/") }
+        responses = with_timeout(10) { http2_get(port, "/") }
 
         assert_equal 1, responses.size
         assert_equal "200", responses[0][:status]
@@ -216,12 +216,12 @@ module Raptor
           stream.data(body.byteslice(0, 3), end_stream: false)
           stream.data(body.byteslice(3..), end_stream: end_stream)
 
-          Timeout.timeout(5) { conn << socket.readpartial(65_536) until response[:status] }
+          read_http2_until(socket, conn) { response[:status] }
 
           assert_equal status, response[:status]
 
           stream.data("", end_stream: true) unless end_stream
-          Timeout.timeout(5) { conn << socket.readpartial(65_536) until response[:closed] }
+          read_http2_until(socket, conn) { response[:closed] }
 
           assert_equal status == "200" ? body : "", response[:body]
         end
@@ -255,10 +255,10 @@ module Raptor
             stream.headers({ ":method" => "POST", ":path" => "/", ":scheme" => "https", ":authority" => "localhost" }, end_stream: false)
             stream.data(body, end_stream: !trailers)
             if trailers
-              Timeout.timeout(5) { conn << socket.readpartial(65_536) until stream.buffered_amount.zero? && conn.buffered_amount.zero? }
+              read_http2_until(socket, conn) { stream.buffered_amount.zero? && conn.buffered_amount.zero? }
               stream.headers({ "checksum" => "ignored" }, end_stream: true)
             end
-            Timeout.timeout(5) { conn << socket.readpartial(65_536) until closed }
+            read_http2_until(socket, conn) { closed }
             expected_class = size > 65_536 ? "Tempfile" : "StringIO"
 
             assert_equal "#{expected_class}|#{size}|true|#{Digest::SHA256.hexdigest(body)}|#{size}", response
@@ -312,11 +312,11 @@ module Raptor
         upload.headers({ ":method" => "POST", ":path" => "/", ":scheme" => "https", ":authority" => "localhost" }, end_stream: false)
         bytes = "request body" * 1024
         upload.data(bytes.dup)
-        Timeout.timeout(5) { conn << socket.readpartial(65_536) until started }
+        read_http2_until(socket, conn) { started }
 
         following = conn.new_stream
         following.headers({ ":method" => "GET", ":path" => "/release", ":scheme" => "https", ":authority" => "localhost" }, end_stream: true)
-        Timeout.timeout(5) { conn << socket.readpartial(65_536) until closed }
+        read_http2_until(socket, conn) { closed }
 
         assert_equal bytes, response
       ensure
@@ -354,7 +354,7 @@ module Raptor
         following.on(:close) { closed = true }
         following.headers({ ":method" => "POST", ":path" => "/", ":scheme" => "https", ":authority" => "localhost" }, end_stream: false)
         following.data("after reset")
-        Timeout.timeout(5) { conn << socket.readpartial(65_536) until closed }
+        read_http2_until(socket, conn) { closed }
 
         assert_equal "after reset", response
       ensure
@@ -394,7 +394,7 @@ module Raptor
         assert_equal "503", response[:status]
         assert_equal "text/plain", response[:headers]["content-type"]
         assert_equal "/ 500 something went wrong", response[:body]
-        assert_equal "/ something went wrong\n", Timeout.timeout(5) { reader.gets }
+        assert_equal "/ something went wrong\n", with_timeout { reader.gets }
         assert_equal "", http2_request(port, "HEAD", "/").first[:body]
       end
     ensure
@@ -451,8 +451,8 @@ module Raptor
 
         assert_equal "200", response[:status]
         assert_equal "partial response", response[:body]
-        assert_equal "closed\n", Timeout.timeout(5) { reader.gets }
-        assert_equal "finished stream failed\n", Timeout.timeout(5) { reader.gets }
+        assert_equal "closed\n", with_timeout { reader.gets }
+        assert_equal "finished stream failed\n", with_timeout { reader.gets }
         refute reader.wait_readable(0)
       end
     ensure
@@ -518,7 +518,7 @@ module Raptor
     end
 
     def wait_for_ssl_server(port)
-      Timeout.timeout(10) do
+      with_timeout(10) do
         loop do
           tcp_socket = TCPSocket.new("127.0.0.1", port)
           ssl_context = OpenSSL::SSL::SSLContext.new
@@ -547,7 +547,7 @@ module Raptor
     end
 
     def wait_for_cleartext_server(port)
-      Timeout.timeout(10) do
+      with_timeout(10) do
         loop do
           TCPSocket.new("127.0.0.1", port).close
           break
@@ -599,7 +599,7 @@ module Raptor
         stream.headers(request_headers, end_stream: true)
       end
 
-      read_http2_responses(socket, conn)
+      read_http2_until(socket, conn) { responses.any? }
 
       responses
     ensure
@@ -639,7 +639,7 @@ module Raptor
         }, end_stream: true)
       end
 
-      read_http2_responses(socket, conn)
+      read_http2_until(socket, conn) { responses.size == paths.size }
 
       responses
     ensure
@@ -660,17 +660,10 @@ module Raptor
       ssl_socket
     end
 
-    def read_http2_responses(socket, conn)
-      Timeout.timeout(5) do
-        loop do
-          data = socket.readpartial(65_536)
-          conn << data
-        rescue EOFError
-          break
-        end
+    def read_http2_until(socket, conn)
+      with_timeout do
+        conn << socket.readpartial(65_536) until yield
       end
-    rescue Timeout::Error
-      # Server keeps connection open; timeout indicates all responses received
     end
   end
 end

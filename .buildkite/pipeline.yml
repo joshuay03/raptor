@@ -40,6 +40,7 @@ steps:
         image: "ruby:4.1"
         env:
           RUBY_GC_STRESS: "1"
+          RUBYOPT: "--disable=error_highlight"
         commands:
           - ruby -v
           - bundle install
@@ -50,6 +51,7 @@ steps:
         env:
           RUBY_YJIT_ENABLE: "1"
           RUBY_GC_STRESS: "1"
+          RUBYOPT: "--disable=error_highlight"
         commands:
           - ruby -v
           - bundle install
@@ -83,6 +85,7 @@ steps:
         image: "rubylang/ruby:master-dev"
         env:
           RUBY_GC_STRESS: "1"
+          RUBYOPT: "--disable=error_highlight"
         commands:
           - apt-get update && apt-get install -y libyaml-dev libssl-dev
           - ruby -v
@@ -96,6 +99,7 @@ steps:
         env:
           RUBY_YJIT_ENABLE: "1"
           RUBY_GC_STRESS: "1"
+          RUBYOPT: "--disable=error_highlight"
         commands:
           - apt-get update && apt-get install -y libyaml-dev libssl-dev
           - ruby -v
@@ -163,6 +167,7 @@ steps:
           queue: macos
         env:
           RUBY_GC_STRESS: "1"
+          RUBYOPT: "--disable=error_highlight"
         commands:
           - brew install --quiet mise
           - mise install ruby@4.1
@@ -178,6 +183,7 @@ steps:
         env:
           RUBY_YJIT_ENABLE: "1"
           RUBY_GC_STRESS: "1"
+          RUBYOPT: "--disable=error_highlight"
         commands:
           - brew install --quiet mise
           - mise install ruby@4.1
@@ -224,6 +230,7 @@ steps:
           queue: macos
         env:
           RUBY_GC_STRESS: "1"
+          RUBYOPT: "--disable=error_highlight"
         commands:
           - brew unlink ruby
           - brew install --HEAD --quiet ruby
@@ -241,6 +248,7 @@ steps:
         env:
           RUBY_YJIT_ENABLE: "1"
           RUBY_GC_STRESS: "1"
+          RUBYOPT: "--disable=error_highlight"
         commands:
           - brew unlink ruby
           - brew install --HEAD --quiet ruby

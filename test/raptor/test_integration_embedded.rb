@@ -75,14 +75,14 @@ module Raptor
       client = nil
       joiner = Thread.new { @server.join }
       request = Thread.new { Net::HTTP.get(URI("http://127.0.0.1:#{port}/hold")) }
-      Timeout.timeout(5) { entered.wait }
+      with_timeout { entered.wait }
       pausing = Thread.new { @server.pause }
       wait_until { pausing.stop? }
 
       assert_predicate pausing, :alive?
       release.count_down
-      assert_equal "#{Process.pid}: ok", Timeout.timeout(5) { request.value }
-      assert_same @server, Timeout.timeout(5) { pausing.value }
+      assert_equal "#{Process.pid}: ok", with_timeout { request.value }
+      assert_same @server, with_timeout { pausing.value }
 
       2.times do
         assert_same @server, @server.pause
@@ -96,13 +96,13 @@ module Raptor
         refute client.wait_readable(0.1)
         assert_same @server, @server.resume
         assert_same @server, @server.resume
-        assert_includes Timeout.timeout(5) { client.read }, "#{Process.pid}: ok"
+        assert_includes with_timeout { client.read }, "#{Process.pid}: ok"
         client.close
         @server.pause
       end
 
       @server.shutdown
-      Timeout.timeout(5) { joiner.value }
+      with_timeout { joiner.value }
       assert_raises(ThreadError) { @server.resume }
       assert_raises(ThreadError) { @server.pause }
       TCPServer.open("127.0.0.1", port) { |listener| assert_equal port, listener.addr[1] }
@@ -110,7 +110,7 @@ module Raptor
       release.count_down if release && release.count.positive?
       client&.close
       @server&.shutdown
-      [request, pausing, joiner].each { |thread| thread&.join(5) }
+      [request, pausing, joiner].each { |thread| thread&.join(scaled_timeout(5)) }
     end
 
     def test_cli_serves_in_process_and_shuts_down_on_signals
@@ -128,7 +128,7 @@ module Raptor
           ) do |input, output, errors, process|
             input.close
             startup = +""
-            Timeout.timeout(5) do
+            with_timeout do
               startup << output.readline until startup.include?("Listening on")
             end
 
@@ -141,7 +141,7 @@ module Raptor
             assert_equal process.pid.to_s, Net::HTTP.get(URI("http://127.0.0.1:#{port}/"))
 
             Process.kill(signal, process.pid)
-            status = Timeout.timeout(5) { process.value }
+            status = with_timeout { process.value }
             error_output = errors.read
 
             assert_predicate status, :success?
@@ -180,7 +180,7 @@ module Raptor
     end
 
     def test_shutdown_releases_threads_ractors_and_the_port
-      Timeout.timeout(5) do
+      with_timeout(15) do
         threads = Thread.list
         ractor_count = Ractor.count
         port = 0
@@ -212,15 +212,15 @@ module Raptor
         [200, {}, ["finished"]]
       }).start
       request = Thread.new { Net::HTTP.get(URI("http://127.0.0.1:#{@server.port}/")) }
-      Timeout.timeout(5) { entered.wait }
+      with_timeout { entered.wait }
 
       shutdowns = 2.times.map { Thread.new { @server.shutdown } }
       wait_until { shutdowns.all?(&:stop?) }
 
       shutdowns.each { |shutdown| assert_predicate shutdown, :alive? }
       release.count_down
-      assert_equal "finished", Timeout.timeout(5) { request.value }
-      Timeout.timeout(5) { shutdowns.each(&:value) }
+      assert_equal "finished", with_timeout { request.value }
+      with_timeout { shutdowns.each(&:value) }
       @server.join
     ensure
       release.count_down if release && release.count > 0
@@ -261,7 +261,7 @@ module Raptor
         reader, writer = IO.pipe
         pid = fork do
           reader.close
-          result = Timeout.timeout(5) do
+          result = with_timeout do
             threads = Thread.list
             ractor_count = Ractor.count
             server = Embedded.new(->(_env) { [200, {}, []] })
@@ -284,7 +284,7 @@ module Raptor
         end
         writer.close
 
-        assert_equal [:MissingSelector, 0], Timeout.timeout(10) { Marshal.load(reader) }
+        assert_equal [:MissingSelector, 0], with_timeout(10) { Marshal.load(reader) }
         Process.wait(pid)
         assert_predicate $?, :success?
       ensure
@@ -304,7 +304,7 @@ module Raptor
             raise IOError, "accept failed"
           end
         end)
-        result = Timeout.timeout(5) do
+        result = with_timeout do
           threads = Thread.list
           ractor_count = Ractor.count
           server = Embedded.new(->(_env) { [200, {}, []] }).start
@@ -325,7 +325,7 @@ module Raptor
       end
       writer.close
 
-      assert_equal ["accept failed", 0], Timeout.timeout(10) { Marshal.load(reader) }
+      assert_equal ["accept failed", 0], with_timeout(10) { Marshal.load(reader) }
       Process.wait(pid)
       assert_predicate $?, :success?
     ensure

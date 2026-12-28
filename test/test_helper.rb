@@ -14,6 +14,13 @@ require "raptor"
 require "raptor/cli"
 require "raptor/cluster"
 
+ARGV << "--verbose"
+
+if ENV["RUBY_GC_STRESS"]
+  Minitest.parallel_executor = Minitest::Parallel::Executor.new(2) unless ENV["MT_CPU"]
+  GC.stress = true
+end
+
 module Raptor
   class TestCase < Minitest::Test
     OUTPUT_MUTEX = Mutex.new
@@ -41,8 +48,16 @@ module Raptor
       end
     end
 
+    def scaled_timeout(seconds)
+      GC.stress ? [seconds * 20, 300].min : seconds
+    end
+
+    def with_timeout(seconds = 5, &block)
+      Timeout.timeout(scaled_timeout(seconds), &block)
+    end
+
     def wait_until(timeout: 5)
-      Timeout.timeout(timeout) do
+      with_timeout(timeout) do
         loop do
           result = yield
           break result if result
@@ -60,6 +75,13 @@ module Raptor
         workers: 1,
         rackup: fixture_path("hello_world.ru")
       )
+      connection = @options[:connection]
+      @options[:connection] = connection.merge(
+        chunk_data_timeout: scaled_timeout(connection[:chunk_data_timeout]),
+        write_timeout: scaled_timeout(connection[:write_timeout])
+      )
+      http2 = @options[:http2]
+      @options[:http2] = http2.merge(keepalive_interval: scaled_timeout(http2[:keepalive_interval]))
     end
 
     private
@@ -108,11 +130,11 @@ module Raptor
     end
 
     def wait_for_server(port)
-      Timeout.timeout(10) do
+      with_timeout(10) do
         loop do
           http = Net::HTTP.new("127.0.0.1", port)
-          http.open_timeout = 1
-          http.read_timeout = 1
+          http.open_timeout = scaled_timeout(1)
+          http.read_timeout = scaled_timeout(1)
           http.get("/")
           break
         rescue Errno::ECONNREFUSED, Errno::ECONNRESET, Net::ReadTimeout, Net::OpenTimeout
@@ -142,7 +164,7 @@ module Raptor
       socket.write("GET / HT")
       sleep 0.1
       socket.write("TP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-      Timeout.timeout(5) { socket.read }
+      with_timeout { socket.read }
     ensure
       socket&.close
     end
