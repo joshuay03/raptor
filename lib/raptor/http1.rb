@@ -916,10 +916,9 @@ module Raptor
       continued = expects_100_continue?(env)
       socket_write(socket, CONTINUE_RESPONSE) rescue nil if continued
 
-      reactor.register_uploads(id)
-      reactor.persist(socket, id, request_count, remote_addr: remote_addr, url_scheme: url_scheme)
       state = {
         id: id,
+        socket: socket,
         buffer: buffer.dup,
         env: env,
         request_count: request_count,
@@ -929,7 +928,7 @@ module Raptor
       }
       state[:persisted] = true if persisted
       state[:continued] = true if continued
-      reactor.update_state(Ractor.make_shareable(state))
+      reactor.add(state)
     end
 
     # Writes an error response and closes the rejected connection.

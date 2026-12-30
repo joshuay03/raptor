@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Preserve partial HTTP/1 requests when handing connections to the reactor
+
 ## [0.29.4] - 2026-12-14
 
 - Spool large uploads while receiving request bodies
