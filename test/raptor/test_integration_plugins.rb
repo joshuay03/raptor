@@ -146,12 +146,18 @@ module Raptor
       assert_app_response
 
       File.unlink(@release_path)
-      requests = Array.new(8) do
-        Thread.new { raw_unix_request(@app_path, "GET /hold HTTP/1.0\r\n\r\n") }
-      end
-      busy = wait_until do
+      requests = []
+      busy = wait_until(timeout: 15) do
         data = plugin_stats
-        data if data.dig(:stats, :worker_status).all? { |worker| worker.dig(:last_status, :busy_threads) == 1 }
+        statuses = data.dig(:stats, :worker_status).map { |worker| worker[:last_status] }
+        next unless statuses.size == @worker_count
+        next data if statuses.all? { |status| status[:busy_threads] == 1 }
+
+        load = statuses.sum { |status| status[:busy_threads] + status[:backlog] }
+        if load == requests.size && requests.size < 8
+          requests << Thread.new { raw_unix_request(@app_path, "GET /hold HTTP/1.0\r\n\r\n") }
+        end
+        nil
       end
       assert_equal @cluster_pid, busy[:pid]
       File.write(@release_path, "")
