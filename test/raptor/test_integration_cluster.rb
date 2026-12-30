@@ -145,7 +145,8 @@ module Raptor
           next unless response
 
           data = JSON.parse(response.split("\r\n\r\n", 2).last, symbolize_names: true)
-          data if data.dig(:worker_status, 0, :last_status, :requests_count).to_i >= 3
+          status = data.dig(:worker_status, 0, :last_status)
+          data if status && status[:requests_count] >= 3 && status[:busy_threads].zero? && status[:backlog].zero?
         end
 
         assert_equal 1, stats[:workers]
