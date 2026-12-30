@@ -305,42 +305,25 @@ module Raptor
     end
 
     def test_http2_stream_dispatch_during_drain
-      frames = []
-      writer = Object.new
-      writer.define_singleton_method(:write_frames) { |_socket, outgoing| frames.concat(outgoing) }
-      reactor = Reactor.allocate
-      reactor.instance_variable_set(:@id_to_socket, { 1 => Object.new })
-      reactor.instance_variable_set(:@id_to_writer, { 1 => writer })
-      reactor.instance_variable_set(:@id_to_flow_control, { 1 => Object.new })
-      reactor.instance_variable_set(:@id_to_http2_last_stream, {})
-      reactor.instance_variable_set(:@id_to_http2_drain_stream, {})
+      reactor, _, writer, = build_http2_reactor
 
       assert reactor.dispatch_http2_stream(1, 3)
       reactor.drain_http2 { |stream_id| "goaway-#{stream_id}" }
 
-      assert_equal ["goaway-3"], frames
+      assert_equal ["goaway-3"], writer.frames
       assert reactor.dispatch_http2_stream(1, 3)
       refute reactor.dispatch_http2_stream(1, 5)
     end
 
-    def test_http2_drain_tolerates_connections_attaching_meanwhile
-      frames = []
-      writer = Object.new
-      writer.define_singleton_method(:write_frames) { |_socket, outgoing| frames.concat(outgoing) }
-      flow_controls = { 1 => Object.new }
-      reactor = Reactor.allocate
-      reactor.instance_variable_set(:@id_to_socket, { 1 => Object.new })
-      reactor.instance_variable_set(:@id_to_writer, { 1 => writer })
-      reactor.instance_variable_set(:@id_to_flow_control, flow_controls)
-      reactor.instance_variable_set(:@id_to_http2_last_stream, {})
-      reactor.instance_variable_set(:@id_to_http2_drain_stream, {})
+    def test_http2_connection_attachment_during_drain
+      reactor, _, writer, = build_http2_reactor
 
       reactor.drain_http2 do |stream_id|
-        flow_controls[2] = Object.new
+        attach_http2_connection(reactor, 2)
         "goaway-#{stream_id}"
       end
 
-      assert_equal ["goaway-0"], frames
+      assert_equal ["goaway-0"], writer.frames
     end
 
     private
@@ -392,6 +375,10 @@ module Raptor
       reactor = build_reactor
       reactor.define_singleton_method(:wait_for_io) { |_socket, _events| }
 
+      [reactor, *attach_http2_connection(reactor, 1)]
+    end
+
+    def attach_http2_connection(reactor, id)
       socket = Object.new
       socket.define_singleton_method(:close) { @closed = true }
       socket.define_singleton_method(:closed?) { @closed || false }
@@ -406,16 +393,16 @@ module Raptor
       flow_control.define_singleton_method(:closed?) { @closed || false }
 
       reactor.attach_http2(
-        id: 1,
+        id: id,
         socket: socket,
-        state: { id: 1, protocol: :http2, http2_preface_received: true },
+        state: { id: id, protocol: :http2, http2_preface_received: true },
         writer: writer,
         flow_control: flow_control,
         ping_frame: "ping",
         ping_payload: "payload"
       )
 
-      [reactor, socket, writer, flow_control]
+      [socket, writer, flow_control]
     end
   end
 end
