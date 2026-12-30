@@ -570,7 +570,7 @@ module Raptor
           assert_includes events.readline, "#{failure} failed"
           assert_predicate Process.waitpid2(cluster_pid).last, :success?
           cluster_pid = nil
-          assert_nil events.gets
+          assert_no_more_events(events)
         end
       ensure
         stop_cluster(cluster_pid)
@@ -864,7 +864,7 @@ module Raptor
         Process.kill("TERM", cluster_pid)
         assert_predicate Process.waitpid2(cluster_pid).last, :success?
         cluster_pid = nil
-        assert_nil events.gets
+        assert_no_more_events(events)
         TCPServer.open("127.0.0.1", auxiliary_port.to_i) { |listener| assert_equal auxiliary_port.to_i, listener.addr[1] }
       end
     ensure
@@ -923,7 +923,7 @@ module Raptor
         assert_equal 0, event[:exitstatus]
         assert_predicate Process.waitpid2(cluster_pid).last, :success?
         cluster_pid = nil
-        assert_nil events.gets
+        assert_no_more_events(events)
       end
     ensure
       stop_cluster(cluster_pid)
@@ -1016,7 +1016,7 @@ module Raptor
         assert_equal "0:#{worker_pid}:#{Signal.list["KILL"]}\n", events.readline
         assert_predicate Process.waitpid2(cluster_pid).last, :success?
         cluster_pid = nil
-        assert_nil events.gets
+        assert_no_more_events(events)
       end
     ensure
       stop_cluster(cluster_pid)
@@ -1052,7 +1052,8 @@ module Raptor
         Process.kill("TERM", cluster_pid)
         assert_predicate Process.waitpid2(cluster_pid).last, :success?
         cluster_pid = nil
-        assert_equal ["exit:#{original_pid}\n", "exit:#{replacement_pid}\n"].sort, events.readlines.sort
+        assert_equal ["exit:#{original_pid}\n", "exit:#{replacement_pid}\n"].sort, Array.new(2) { events.readline }.sort
+        assert_no_more_events(events)
       end
     ensure
       stop_cluster(cluster_pid)
@@ -1142,6 +1143,11 @@ module Raptor
     end
 
     private
+
+    def assert_no_more_events(events)
+      # A parallel test may have inherited the write end, delaying EOF.
+      assert_includes [nil, :wait_readable], events.read_nonblock(1, exception: false)
+    end
 
     def assert_worker_drain_order(detached:, timeout: false)
       events, report = IO.pipe
