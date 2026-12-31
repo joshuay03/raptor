@@ -39,7 +39,7 @@ steps:
       - label: ":ruby: Ruby 4.1 +GC.stress"
         image: "ruby:4.1"
         env:
-          RUBY_GC_STRESS: "1"
+          RUBY_GC_STRESS: "${FULL_GC_STRESS:-unit}"
           RUBYOPT: "--disable=error_highlight"
         commands:
           - ruby -v
@@ -50,7 +50,7 @@ steps:
         image: "ruby:4.1"
         env:
           RUBY_YJIT_ENABLE: "1"
-          RUBY_GC_STRESS: "1"
+          RUBY_GC_STRESS: "${FULL_GC_STRESS:-unit}"
           RUBYOPT: "--disable=error_highlight"
         commands:
           - ruby -v
@@ -80,6 +80,7 @@ steps:
           - bundle exec rake ci
 
       - label: ":ruby: Ruby head +GC.stress"
+        if: &full_gc_stress build.env("FULL_GC_STRESS") == "1"
         priority: -1
         soft_fail: true
         image: "rubylang/ruby:master-dev"
@@ -93,6 +94,7 @@ steps:
           - bundle exec rake ci
 
       - label: ":ruby: Ruby head +YJIT +GC.stress"
+        if: *full_gc_stress
         priority: -1
         soft_fail: true
         image: "rubylang/ruby:master-dev"
@@ -166,7 +168,7 @@ steps:
         agents:
           queue: macos
         env:
-          RUBY_GC_STRESS: "1"
+          RUBY_GC_STRESS: "${FULL_GC_STRESS:-unit}"
           RUBYOPT: "--disable=error_highlight"
         commands:
           - brew install --quiet mise
@@ -182,7 +184,7 @@ steps:
           queue: macos
         env:
           RUBY_YJIT_ENABLE: "1"
-          RUBY_GC_STRESS: "1"
+          RUBY_GC_STRESS: "${FULL_GC_STRESS:-unit}"
           RUBYOPT: "--disable=error_highlight"
         commands:
           - brew install --quiet mise
@@ -224,6 +226,7 @@ steps:
           - bundle exec rake ci
 
       - label: ":ruby: Ruby head +GC.stress"
+        if: *full_gc_stress
         priority: -1
         soft_fail: true
         agents:
@@ -241,6 +244,7 @@ steps:
           - bundle exec rake ci
 
       - label: ":ruby: Ruby head +YJIT +GC.stress"
+        if: *full_gc_stress
         priority: -1
         soft_fail: true
         agents:

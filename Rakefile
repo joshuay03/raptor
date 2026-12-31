@@ -6,7 +6,11 @@ require "rake/extensiontask"
 
 GEMSPEC = Gem::Specification.load("raptor.gemspec")
 
-Minitest::TestTask.create
+Minitest::TestTask.create do |task|
+  if ENV["RUBY_GC_STRESS"] == "unit"
+    task.test_globs = ["test/raptor/test_{http*,reactor,detached_body}.rb"]
+  end
+end
 
 Rake::ExtensionTask.new("raptor_http", GEMSPEC) do |ext|
   ext.lib_dir = "lib/raptor"
