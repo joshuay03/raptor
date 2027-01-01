@@ -1510,7 +1510,7 @@ module Raptor
               assert_match(/200 OK/, with_timeout { socket.gets("\r\n\r\n") })
             elsif path == :fragmented
               socket.write("POST / HTTP/1.1\r\nHost: localhost\r\n")
-              refute socket.wait_readable(0.05), "headers are not complete yet"
+              refute socket.wait_readable(0.05)
             end
 
             request = if path == :fragmented
@@ -1523,10 +1523,10 @@ module Raptor
             end
             socket.write(request)
             response = with_timeout { socket.read }
-            context = "#{path}: #{header}"
-            assert_match(%r{\AHTTP/1\.1 #{status} }, response, context)
-            assert_match(/\r\nconnection: close\r\n/i, response, context)
-            assert_equal 1, response.scan(%r{HTTP/1\.[01] \d{3} }).size, context
+
+            assert_match(%r{\AHTTP/1\.1 #{status} }, response)
+            assert_match(/\r\nconnection: close\r\n/i, response)
+            assert_equal 1, response.scan(%r{HTTP/1\.[01] \d{3} }).size
           ensure
             socket&.close
           end

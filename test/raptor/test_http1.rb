@@ -37,7 +37,7 @@ module Raptor
         partial = Http1.parse({ buffer: request.byteslice(0, split) }, {}, nil)
         parsed = Http1.parse(partial.merge(buffer: partial[:buffer] + request.byteslice(split..)), {}, nil)
 
-        refute parsed[:malformed], "split at #{split}"
+        refute parsed[:malformed]
         assert parsed[:complete]
         assert_equal "example.test", parsed[:env]["HTTP_HOST"]
         assert_equal "hello", partial[:body].to_s + parsed[:body].to_s

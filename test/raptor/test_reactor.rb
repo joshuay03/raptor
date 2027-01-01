@@ -5,6 +5,7 @@ require "test_helper"
 require "raptor/reactor"
 
 module Raptor
+  # Run serially so forked integration servers don't inherit live reactor sockets.
   class TestReactor < TestCase
     def test_http1_connection_reset
       reactor, reactor_thread, reader, socket = build_running_http1_reactor(nil)
@@ -163,7 +164,8 @@ module Raptor
     end
 
     def test_http2_response_writes
-      reader, socket = Socket.pair(:UNIX, :STREAM)
+      reactor, reader, socket = build_http2_reactor_with_socket
+      writer = reactor.writer_for(1)
       write_thread = nil
       scheduler = :unset
       socket.define_singleton_method(:write_nonblock) do |*arguments|
@@ -171,18 +173,6 @@ module Raptor
         scheduler = Fiber.scheduler
         super(*arguments)
       end
-      reactor = build_reactor
-      writer = Http2::Writer.new(write_timeout: 5)
-      flow_control = Http2::FlowControl.new
-      reactor.attach_http2(
-        id: 1,
-        socket: socket,
-        state: { id: 1, protocol: :http2, http2_preface_received: true },
-        writer: writer,
-        flow_control: flow_control,
-        ping_frame: "ping",
-        ping_payload: "payload"
-      )
 
       writer.write_frames(socket, ["hello"])
       reactor_thread = reactor.run
@@ -357,6 +347,11 @@ module Raptor
     end
 
     def build_running_http2_reactor(thread_pool)
+      reactor, reader, socket = build_http2_reactor_with_socket(thread_pool)
+      [reactor, reactor.run, reader, socket]
+    end
+
+    def build_http2_reactor_with_socket(thread_pool = nil)
       reader, socket = Socket.pair(:UNIX, :STREAM)
       reactor = build_reactor(thread_pool)
       reactor.attach_http2(
@@ -368,7 +363,7 @@ module Raptor
         ping_frame: "ping",
         ping_payload: "payload"
       )
-      [reactor, reactor.run, reader, socket]
+      [reactor, reader, socket]
     end
 
     def build_http2_reactor

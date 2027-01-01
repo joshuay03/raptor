@@ -145,7 +145,7 @@ module Raptor
       ["XX", "\n\n", "\rX", "X"].each do |delimiter|
         _decoded, state = HttpParser.decode_chunked("1\r\nA#{delimiter}0\r\n\r\n")
 
-        assert_equal :malformed, state, delimiter.inspect
+        assert_equal :malformed, state
       end
     end
 
@@ -154,7 +154,7 @@ module Raptor
       (0...body.bytesize).each do |split|
         _decoded, state = HttpParser.decode_chunked(body.byteslice(0, split))
 
-        assert_equal :incomplete, state, "split at #{split}"
+        assert_equal :incomplete, state
       end
 
       decoded, state, consumed = HttpParser.decode_chunked(body + "GET / HTTP/1.0\r\n\r\n")

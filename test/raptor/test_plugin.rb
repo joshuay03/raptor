@@ -96,7 +96,7 @@ module Raptor
       with_timeout { cleaning.pop }
       wait_until { shutdown.stop? }
 
-      assert_predicate shutdown, :alive?, "Shutdown returned before background cleanup finished"
+      assert_predicate shutdown, :alive?
       release << true
       error = with_timeout { shutdown.value }
 

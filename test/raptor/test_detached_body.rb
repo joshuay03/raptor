@@ -19,6 +19,21 @@ module Raptor
       assert_equal "!", body.shift(3)
     end
 
+    def test_try_write_reports_full_when_shared_budget_is_exhausted
+      budget = DetachedBody::Budget.new(5)
+      first = DetachedBody.new
+      second = DetachedBody.new
+      first.attach([budget], proc {}, proc(&:call), proc {})
+      second.attach([budget], proc {}, proc(&:call), proc {})
+      first.open
+      second.open
+
+      assert_equal :accepted, first.try_write("hello")
+      assert_equal :full, second.try_write("!")
+      assert_equal "hello", first.shift(5)
+      assert_equal :accepted, second.try_write("!")
+    end
+
     def test_close_snapshots_trailers_and_finish_closes_stream_once
       opened = nil
       closed = []
@@ -49,21 +64,6 @@ module Raptor
       assert_predicate body, :closed?
       assert_equal [:closed], closed
       assert_equal :closed, body.try_write("later")
-    end
-
-    def test_try_write_reports_full_when_shared_budget_is_exhausted
-      budget = DetachedBody::Budget.new(5)
-      first = DetachedBody.new
-      second = DetachedBody.new
-      first.attach([budget], proc {}, proc(&:call), proc {})
-      second.attach([budget], proc {}, proc(&:call), proc {})
-      first.open
-      second.open
-
-      assert_equal :accepted, first.try_write("hello")
-      assert_equal :full, second.try_write("!")
-      assert_equal "hello", first.shift(5)
-      assert_equal :accepted, second.try_write("!")
     end
   end
 end

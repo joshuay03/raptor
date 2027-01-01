@@ -636,29 +636,29 @@ module Raptor
       drain_windows(flow_control, stream_id: 1)
 
       blocked = Thread.new { flow_control.acquire(1, 100) }
-      sleep 0.05
+      wait_until { blocked.stop? }
       assert_predicate blocked, :alive?
 
       flow_control.add_connection_window(40)
       flow_control.add_stream_window(1, 40)
 
-      assert_equal 40, blocked.value
+      assert_equal 40, with_timeout { blocked.value }
     end
 
-    def test_flow_control_acquire_applies_initial_window_changed_while_waiting
+    def test_flow_control_acquire_respects_window_changes_while_waiting
       flow_control = Http2::FlowControl.new
       drain_windows(flow_control, stream_id: 1)
 
       blocked = Thread.new { flow_control.acquire(3, 100) }
-      sleep 0.05
+      wait_until { blocked.stop? }
+
       flow_control.set_initial_stream_window(0)
       flow_control.add_connection_window(100)
-      sleep 0.05
-      assert_predicate blocked, :alive?
+      refute blocked.join(0.05)
 
       flow_control.add_stream_window(3, 40)
 
-      assert_equal 40, blocked.value
+      assert_equal 40, with_timeout { blocked.value }
     end
 
     def test_flow_control_acquire_raises_when_stream_closes
@@ -667,7 +667,7 @@ module Raptor
 
       blocked = Thread.new { flow_control.acquire(1, 100) }
       blocked.report_on_exception = false
-      sleep 0.05
+      wait_until { blocked.stop? }
       flow_control.cancel_stream(1)
 
       assert_raises(Http2::StreamClosedError) { with_timeout(1) { blocked.value } }
@@ -679,7 +679,7 @@ module Raptor
 
       blocked = Thread.new { flow_control.acquire(1, 100) }
       blocked.report_on_exception = false
-      sleep 0.05
+      wait_until { blocked.stop? }
       flow_control.close
 
       assert_raises(Http2::StreamClosedError) { with_timeout(1) { blocked.value } }
