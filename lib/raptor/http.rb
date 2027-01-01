@@ -5,8 +5,9 @@ require "time"
 
 require "rack"
 
+require "raptor/raptor_native"
+
 require_relative "version"
-require_relative "raptor_native"
 
 module Raptor
   # Shared HTTP utilities used by both the HTTP/1.x and HTTP/2 handlers:

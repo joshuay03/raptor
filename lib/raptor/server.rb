@@ -6,9 +6,10 @@ require "socket"
 
 require "atomic-ruby/atomic_boolean"
 
+require "raptor/raptor_native"
+
 require_relative "binder"
 require_relative "log"
-require_relative "raptor_native"
 require_relative "reuseport_bpf"
 
 module Raptor

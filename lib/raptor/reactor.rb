@@ -12,11 +12,12 @@ require "atomic-ruby/atomic_thread_pool"
 require "io/event"
 require "red-black-tree"
 
+require "raptor/raptor_http2"
+
 require_relative "detached_body"
 require_relative "http1"
 require_relative "http2"
 require_relative "log"
-require_relative "raptor_http2"
 require_relative "upload"
 
 module Raptor

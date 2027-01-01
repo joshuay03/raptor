@@ -10,10 +10,11 @@ require "uri"
 require "atomic-ruby/atomic_boolean"
 require "rack"
 
+require "raptor/raptor_http"
+
 require_relative "detached_body"
 require_relative "http"
 require_relative "log"
-require_relative "raptor_http"
 require_relative "server"
 require_relative "thread_locals"
 

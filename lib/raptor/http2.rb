@@ -8,10 +8,11 @@ require "atomic-ruby/atomic_boolean"
 require "atomic-ruby/atomic_condition_variable"
 require "rack"
 
+require "raptor/raptor_http2"
+
 require_relative "detached_body"
 require_relative "http"
 require_relative "log"
-require_relative "raptor_http2"
 require_relative "server"
 require_relative "thread_locals"
 

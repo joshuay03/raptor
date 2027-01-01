@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- Load native extensions from the Ruby load path
 - Reject HTTP/1 request targets containing fragments
 - Return an error response when preparing an HTTP/1 response body fails
 - Close HTTP/1 connections when a partial hijack callback raises

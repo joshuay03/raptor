@@ -8,11 +8,12 @@ require "time"
 require "concurrent/utility/processor_counter"
 require "rack/builder"
 
+require "raptor/raptor_native"
+
 require_relative "binder"
 require_relative "control_server"
 require_relative "log"
 require_relative "plugin"
-require_relative "raptor_native"
 require_relative "reuseport_bpf"
 require_relative "stats"
 require_relative "systemd"
