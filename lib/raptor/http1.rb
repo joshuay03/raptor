@@ -690,7 +690,11 @@ module Raptor
     def expects_100_continue?(env)
       return false unless env[Rack::SERVER_PROTOCOL] == HTTP_11
 
-      env[HTTP_EXPECT]&.casecmp?(EXPECT_100_CONTINUE) || false
+      expect = env[HTTP_EXPECT]
+      return false unless expect
+      return true if expect.casecmp?(EXPECT_100_CONTINUE)
+
+      expect.split(",").any? { |value| value.strip.casecmp?(EXPECT_100_CONTINUE) }
     end
 
     # Sends an HTTP 100 Continue response when the client requested

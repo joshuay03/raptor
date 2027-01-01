@@ -470,25 +470,27 @@ module Raptor
 
     def test_expect_100_continue_sent_before_body
       with_server("rack_input.ru") do |uri|
-        socket = TCPSocket.new(uri.host, uri.port)
-        socket.write(
-          "POST / HTTP/1.1\r\n" \
-          "Host: #{uri.host}:#{uri.port}\r\n" \
-          "Content-Length: 5\r\n" \
-          "Expect: 100-continue\r\n" \
-          "Connection: close\r\n\r\n"
-        )
+        ["100-continue", ", 100-Continue", "100-continue\r\nExpect: 100-continue"].each do |expect|
+          socket = TCPSocket.new(uri.host, uri.port)
+          socket.write(
+            "POST / HTTP/1.1\r\n" \
+            "Host: #{uri.host}:#{uri.port}\r\n" \
+            "Content-Length: 5\r\n" \
+            "Expect: #{expect}\r\n" \
+            "Connection: close\r\n\r\n"
+          )
 
-        expected = Http1::CONTINUE_RESPONSE
-        assert_equal expected, with_timeout { socket.read(expected.bytesize) }
+          expected = Http1::CONTINUE_RESPONSE
+          assert_equal expected, with_timeout { socket.read(expected.bytesize) }
 
-        socket.write("hello")
-        response = with_timeout { socket.read }
+          socket.write("hello")
+          response = with_timeout { socket.read }
 
-        assert_match(%r{\AHTTP/1\.1 200}, response)
-        assert_includes response, "hello"
-      ensure
-        socket&.close
+          assert_match(%r{\AHTTP/1\.1 200}, response)
+          assert_includes response, "hello"
+        ensure
+          socket&.close
+        end
       end
     end
 

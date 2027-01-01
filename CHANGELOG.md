@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- Handle `100-continue` in repeated and comma-separated `Expect` headers
 - Reject informational statuses as final HTTP/1 responses except for protocol upgrades
 
 ## [0.29.5] - 2027-01-01
