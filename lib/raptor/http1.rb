@@ -50,6 +50,7 @@ module Raptor
     EXPECT_100_CONTINUE = "100-continue"
     TRANSFER_ENCODING_CHUNKED = "chunked"
 
+    FRAGMENT = "FRAGMENT"
     HTTP_CONNECTION = "HTTP_CONNECTION"
     HTTP_EXPECT = "HTTP_EXPECT"
     HTTP_TRANSFER_ENCODING = "HTTP_TRANSFER_ENCODING"
@@ -83,7 +84,7 @@ module Raptor
       end
 
       target = env[Http::REQUEST_URI]
-      return :malformed if target.match?(/%(?![0-9a-f]{2})/i)
+      return :malformed if env[FRAGMENT] || target.match?(/%(?![0-9a-f]{2})/i)
 
       method = env[Rack::REQUEST_METHOD]
       if method == "CONNECT"

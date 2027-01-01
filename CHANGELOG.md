@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- Reject HTTP/1 request targets containing fragments
 - Return an error response when preparing an HTTP/1 response body fails
 - Close HTTP/1 connections when a partial hijack callback raises
 - Handle `100-continue` in repeated and comma-separated `Expect` headers

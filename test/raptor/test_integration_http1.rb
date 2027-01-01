@@ -112,7 +112,8 @@ module Raptor
 
     def test_invalid_request_targets_are_rejected_before_pipeline
       with_server do |uri|
-        ["*", "example.com:443", "/a%zz", "/?q=%zz", "/a\\b", "ftp://example.com/x", "http://:80/x",
+        ["*", "example.com:443", "/a%zz", "/?q=%zz", "/a\\b", "/a#b", "/?q=a#b",
+          "http://example.com/a#b", "ftp://example.com/x", "http://:80/x",
           "http://a@b@example.com/x", "http://user%zz@example.com/x", "/caf\xC3\xA9"].each do |target|
           response = with_timeout do
             raw_request(uri, "GET #{target} HTTP/1.1\r\nHost: localhost\r\n\r\n" \
