@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Reject informational statuses as final HTTP/1 responses except for protocol upgrades
+
 ## [0.29.5] - 2027-01-01
 
 - Preserve partial HTTP/1 requests when handing connections to the reactor

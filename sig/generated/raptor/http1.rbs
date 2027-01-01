@@ -460,12 +460,12 @@ module Raptor
     # @rbs (TCPSocket socket, Hash[String, untyped] env, Integer status, Hash[String, String | Array[String]] headers, untyped body, ?keep_alive: bool) ?{ () -> void } -> void
     def write_response: (TCPSocket socket, Hash[String, untyped] env, Integer status, Hash[String, String | Array[String]] headers, untyped body, ?keep_alive: bool) ?{ () -> void } -> void
 
-    # Validates that the status code is a valid integer.
+    # Validates the final response status, allowing 101 for protocol upgrades.
     #
     # @param status [Object] the status value to validate
     # @return [void]
     # @raise [TypeError] if status is not an Integer
-    # @raise [ArgumentError] if status is outside the three-digit range
+    # @raise [ArgumentError] if status is invalid for a final response
     #
     # @rbs (untyped status) -> void
     def validate_status: (untyped status) -> void

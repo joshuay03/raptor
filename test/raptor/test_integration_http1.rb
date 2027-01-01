@@ -1135,11 +1135,11 @@ module Raptor
       end
 
       with_server do |uri|
-        [99, 1000].each do |status|
-          response = Net::HTTP.start(uri.host, uri.port) { |http| http.get("/#{status}") }
+        [99, 100, 103, 1000].each do |status|
+          response = raw_request(uri, "GET /#{status} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
 
-          assert_equal "500", response.code
-          assert_equal "", response.body
+          assert_match(%r{\AHTTP/1\.1 500 }, response)
+          assert_empty response.split("\r\n\r\n", 2).last
         end
       end
     end

@@ -1156,17 +1156,17 @@ module Raptor
       socket.flush rescue nil
     end
 
-    # Validates that the status code is a valid integer.
+    # Validates the final response status, allowing 101 for protocol upgrades.
     #
     # @param status [Object] the status value to validate
     # @return [void]
     # @raise [TypeError] if status is not an Integer
-    # @raise [ArgumentError] if status is outside the three-digit range
+    # @raise [ArgumentError] if status is invalid for a final response
     #
     # @rbs (untyped status) -> void
     def validate_status(status)
       raise TypeError, "status must be an Integer" unless status.is_a?(Integer)
-      raise ArgumentError, "status must be between 100 and 999" unless status.between?(100, 999)
+      raise ArgumentError, "status must be 101 or between 200 and 999" unless status.between?(200, 999) || status == 101
     end
 
     # Returns a normalized copy of the response headers with lowercased
