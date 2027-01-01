@@ -851,8 +851,7 @@ module Raptor
         keep_alive && !hijacked && !detached
       rescue => error
         keep_alive = false
-        hijacked &&= response_started
-        hijacked ||= rack_env && rack_env[RACK_HIJACKED]
+        hijacked = rack_env && rack_env[RACK_HIJACKED]
         handle_app_error(socket, rack_env, status, headers, error, response_started: response_started, hijacked: hijacked)
       ensure
         rack_input = (rack_env || env)[Rack::RACK_INPUT]

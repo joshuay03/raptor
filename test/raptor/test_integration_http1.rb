@@ -1199,24 +1199,27 @@ module Raptor
     end
 
     def test_error_response_does_not_replace_streamed_output
-      body = Object.new
-      body.define_singleton_method(:call) do |stream|
+      body = proc do |stream|
         stream.write("partial")
         raise "stream failed"
       end
       @options[:app] = proc do |env|
-        env[Rack::PATH_INFO] == "/" ? [200, {}, ["ready"]] : [200, {}, body]
+        case env[Rack::PATH_INFO]
+        when "/stream" then [200, {}, body]
+        when "/hijack" then [200, { Rack::RACK_HIJACK => body }, []]
+        else [200, {}, ["ready"]]
+        end
       end
       @options[:error_response] = proc { [599, {}, ["replacement"]] }
       @options[:on_error] = proc {}
 
       with_server do |uri|
-        response = raw_request(uri, "GET /stream HTTP/1.0\r\n\r\n")
+        ["/stream", "/hijack"].each do |path|
+          response = with_timeout { raw_request(uri, "GET #{path} HTTP/1.0\r\n\r\n") }
 
-        assert_match(/200 OK/, response)
-        assert_includes response, "partial"
-        assert_equal 1, response.scan("HTTP/1.0").length
-        refute_includes response, "replacement"
+          assert_match(%r{\AHTTP/1\.0 200 }, response)
+          assert_equal "partial", response.split("\r\n\r\n", 2).last
+        end
       end
     end
 
