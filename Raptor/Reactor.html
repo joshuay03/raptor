@@ -1145,7 +1145,6 @@ to the caller-provided handlers.</p>
       <pre class="lines">
 
 
-228
 229
 230
 231
@@ -1183,10 +1182,11 @@ to the caller-provided handlers.</p>
 263
 264
 265
-266</pre>
+266
+267</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 228</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 229</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_http1'>http1</span><span class='comma'>,</span> <span class='id identifier rubyid_http1_ractor_pool'>http1_ractor_pool</span><span class='comma'>,</span> <span class='id identifier rubyid_http2_ractor_pool'>http2_ractor_pool</span><span class='comma'>,</span> <span class='id identifier rubyid_thread_pool'>thread_pool</span><span class='comma'>,</span> <span class='label'>connection_options:</span><span class='comma'>,</span> <span class='label'>http1_options:</span><span class='comma'>,</span> <span class='label'>http2_options:</span><span class='rparen'>)</span>
   <span class='ivar'>@http1</span> <span class='op'>=</span> <span class='id identifier rubyid_http1'>http1</span>
@@ -1295,15 +1295,15 @@ to the caller-provided handlers.</p>
       <pre class="lines">
 
 
-675
 676
 677
 678
 679
-680</pre>
+680
+681</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 675</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 676</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_acknowledge_http2_ping'>acknowledge_http2_ping</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='id identifier rubyid_payloads'>payloads</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_keepalive'>keepalive</span> <span class='op'>=</span> <span class='ivar'>@id_to_http2_keepalive</span><span class='lbracket'>[</span><span class='id identifier rubyid_id'>id</span><span class='rbracket'>]</span>
@@ -1389,17 +1389,17 @@ to the caller-provided handlers.</p>
       <pre class="lines">
 
 
-355
 356
 357
 358
 359
 360
 361
-362</pre>
+362
+363</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 355</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 356</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_add'>add</span><span class='lparen'>(</span><span class='id identifier rubyid_state'>state</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_socket'>socket</span> <span class='op'>=</span> <span class='id identifier rubyid_state'>state</span><span class='period'>.</span><span class='id identifier rubyid_delete'>delete</span><span class='lparen'>(</span><span class='symbol'>:socket</span><span class='rparen'>)</span>
@@ -1528,7 +1528,6 @@ to the caller-provided handlers.</p>
       <pre class="lines">
 
 
-486
 487
 488
 489
@@ -1541,10 +1540,11 @@ to the caller-provided handlers.</p>
 496
 497
 498
-499</pre>
+499
+500</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 486</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 487</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_attach_http1_body'>attach_http1_body</span><span class='lparen'>(</span><span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_state'>state</span><span class='comma'>,</span> <span class='id identifier rubyid_finished'>finished</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_attached'>attached</span> <span class='op'>=</span> <span class='const'>AtomicBoolean</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>false</span><span class='rparen'>)</span>
@@ -1769,7 +1769,6 @@ controller in the reactor's per-connection maps.</p>
       <pre class="lines">
 
 
-654
 655
 656
 657
@@ -1781,10 +1780,11 @@ controller in the reactor's per-connection maps.</p>
 663
 664
 665
-666</pre>
+666
+667</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 654</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 655</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_attach_http2'>attach_http2</span><span class='lparen'>(</span><span class='label'>id:</span><span class='comma'>,</span> <span class='label'>socket:</span><span class='comma'>,</span> <span class='label'>state:</span><span class='comma'>,</span> <span class='label'>writer:</span><span class='comma'>,</span> <span class='label'>flow_control:</span><span class='comma'>,</span> <span class='label'>ping_frame:</span><span class='comma'>,</span> <span class='label'>ping_payload:</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_register_uploads'>register_uploads</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
@@ -1933,7 +1933,6 @@ controller in the reactor's per-connection maps.</p>
       <pre class="lines">
 
 
-571
 572
 573
 574
@@ -1945,10 +1944,11 @@ controller in the reactor's per-connection maps.</p>
 580
 581
 582
-583</pre>
+583
+584</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 571</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 572</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_attach_http2_body'>attach_http2_body</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='id identifier rubyid_stream_id'>stream_id</span><span class='comma'>,</span> <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_finished'>finished</span><span class='comma'>,</span> <span class='label'>input:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_attached'>attached</span> <span class='op'>=</span> <span class='const'>AtomicBoolean</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>false</span><span class='rparen'>)</span>
@@ -2009,12 +2009,12 @@ or awaiting processing.</p>
       <pre class="lines">
 
 
-726
 727
-728</pre>
+728
+729</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 726</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 727</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_backlog'>backlog</span>
   <span class='ivar'>@thread_pool</span><span class='period'>.</span><span class='id identifier rubyid_queue_size'>queue_size</span> <span class='op'>+</span> <span class='ivar'>@thread_pool</span><span class='period'>.</span><span class='id identifier rubyid_active_count'>active_count</span>
@@ -2080,15 +2080,15 @@ or awaiting processing.</p>
       <pre class="lines">
 
 
-605
 606
 607
 608
 609
-610</pre>
+610
+611</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 605</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 606</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_cancel_http2_body'>cancel_http2_body</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='id identifier rubyid_stream_id'>stream_id</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>if</span> <span class='ivar'>@detached_count</span><span class='period'>.</span><span class='id identifier rubyid_value'>value</span><span class='period'>.</span><span class='id identifier rubyid_zero?'>zero?</span>
@@ -2143,13 +2143,13 @@ or awaiting processing.</p>
       <pre class="lines">
 
 
-704
 705
 706
-707</pre>
+707
+708</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 704</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 705</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_close_connection'>close_connection</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
   <span class='ivar'>@io_queue</span> <span class='op'>&lt;&lt;</span> <span class='lbracket'>[</span><span class='symbol'>:close</span><span class='comma'>,</span> <span class='id identifier rubyid_id'>id</span><span class='rbracket'>]</span>
@@ -2197,12 +2197,12 @@ or awaiting processing.</p>
       <pre class="lines">
 
 
-733
 734
-735</pre>
+735
+736</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 733</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 734</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_detached_responses'>detached_responses</span>
   <span class='ivar'>@detached_count</span><span class='period'>.</span><span class='id identifier rubyid_value'>value</span>
@@ -2251,15 +2251,15 @@ or awaiting processing.</p>
       <pre class="lines">
 
 
-441
 442
 443
 444
 445
-446</pre>
+446
+447</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 441</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 442</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_discard_uploads'>discard_uploads</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
   <span class='const'>Thread</span><span class='period'>.</span><span class='id identifier rubyid_handle_interrupt'>handle_interrupt</span><span class='lparen'>(</span><span class='const'>Exception</span> <span class='op'>=&gt;</span> <span class='symbol'>:never</span><span class='rparen'>)</span> <span class='kw'>do</span>
@@ -2345,7 +2345,6 @@ that arrived after graceful draining began.</p>
       <pre class="lines">
 
 
-509
 510
 511
 512
@@ -2353,10 +2352,11 @@ that arrived after graceful draining began.</p>
 514
 515
 516
-517</pre>
+517
+518</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 509</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 510</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_dispatch_http2_stream'>dispatch_http2_stream</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='id identifier rubyid_stream_id'>stream_id</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='lparen'>(</span><span class='id identifier rubyid_last_stream'>last_stream</span> <span class='op'>=</span> <span class='ivar'>@id_to_http2_drain_stream</span><span class='lbracket'>[</span><span class='id identifier rubyid_id'>id</span><span class='rbracket'>]</span><span class='rparen'>)</span>
@@ -2414,7 +2414,6 @@ that arrived after graceful draining began.</p>
       <pre class="lines">
 
 
-618
 619
 620
 621
@@ -2435,10 +2434,11 @@ that arrived after graceful draining began.</p>
 636
 637
 638
-639</pre>
+639
+640</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 618</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 619</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_drain_detached_bodies'>drain_detached_bodies</span><span class='lparen'>(</span><span class='id identifier rubyid_deadline'>deadline</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_barrier'>barrier</span> <span class='op'>=</span> <span class='const'>AtomicBoolean</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>false</span><span class='rparen'>)</span>
@@ -2542,7 +2542,6 @@ connection may dispatch while existing application work drains.</p>
       <pre class="lines">
 
 
-528
 529
 530
 531
@@ -2551,10 +2550,11 @@ connection may dispatch while existing application work drains.</p>
 534
 535
 536
-537</pre>
+537
+538</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 528</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 529</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_drain_http2'>drain_http2</span>
   <span class='comment'># Connections may attach on other threads while this iterates.
@@ -2630,12 +2630,12 @@ connection.</p>
       <pre class="lines">
 
 
-472
 473
-474</pre>
+474
+475</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 472</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 473</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_flow_control_for'>flow_control_for</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
   <span class='ivar'>@id_to_flow_control</span><span class='lbracket'>[</span><span class='id identifier rubyid_id'>id</span><span class='rbracket'>]</span>
@@ -2766,7 +2766,6 @@ under the persistent-data timeout.</p>
       <pre class="lines">
 
 
-408
 409
 410
 411
@@ -2781,10 +2780,11 @@ under the persistent-data timeout.</p>
 420
 421
 422
-423</pre>
+423
+424</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 408</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 409</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_persist'>persist</span><span class='lparen'>(</span><span class='id identifier rubyid_socket'>socket</span><span class='comma'>,</span> <span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='id identifier rubyid_request_count'>request_count</span><span class='comma'>,</span> <span class='label'>remote_addr:</span><span class='comma'>,</span> <span class='label'>url_scheme:</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_state'>state</span> <span class='op'>=</span> <span class='lbrace'>{</span>
@@ -2846,13 +2846,13 @@ under the persistent-data timeout.</p>
       <pre class="lines">
 
 
-449
 450
 451
-452</pre>
+452
+453</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 449</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 450</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_register_uploads'>register_uploads</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_discard_uploads'>discard_uploads</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
@@ -2923,14 +2923,14 @@ open so the worker can write the response.</p>
       <pre class="lines">
 
 
-391
 392
 393
 394
-395</pre>
+395
+396</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 391</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 392</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_remove'>remove</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
   <span class='ivar'>@id_to_socket</span><span class='period'>.</span><span class='id identifier rubyid_delete'>delete</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_tap'>tap</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_socket'>socket</span><span class='op'>|</span>
@@ -2984,15 +2984,15 @@ open so the worker can write the response.</p>
       <pre class="lines">
 
 
-591
 592
 593
 594
 595
-596</pre>
+596
+597</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 591</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 592</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_resume_http2_bodies'>resume_http2_bodies</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>if</span> <span class='ivar'>@detached_count</span><span class='period'>.</span><span class='id identifier rubyid_value'>value</span><span class='period'>.</span><span class='id identifier rubyid_zero?'>zero?</span>
@@ -3046,7 +3046,6 @@ shutdown work and pending writes are drained.</p>
       <pre class="lines">
 
 
-274
 275
 276
 277
@@ -3117,10 +3116,11 @@ shutdown work and pending writes are drained.</p>
 342
 343
 344
-345</pre>
+345
+346</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 274</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 275</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_run'>run</span>
   <span class='id identifier rubyid_ready'>ready</span> <span class='op'>=</span> <span class='const'>AtomicConditionVariable</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span>
@@ -3224,13 +3224,13 @@ event loop drains pending work and exits.</p>
       <pre class="lines">
 
 
-715
 716
 717
-718</pre>
+718
+719</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 715</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 716</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_shutdown'>shutdown</span>
   <span class='ivar'>@queue</span><span class='period'>.</span><span class='id identifier rubyid_close'>close</span>
@@ -3299,12 +3299,12 @@ event loop drains pending work and exits.</p>
       <pre class="lines">
 
 
-431
 432
-433</pre>
+433
+434</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 431</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 432</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_socket_for'>socket_for</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
   <span class='ivar'>@id_to_socket</span><span class='lbracket'>[</span><span class='id identifier rubyid_id'>id</span><span class='rbracket'>]</span>
@@ -3377,7 +3377,6 @@ it for further I/O.</p>
       <pre class="lines">
 
 
-372
 373
 374
 375
@@ -3386,10 +3385,11 @@ it for further I/O.</p>
 378
 379
 380
-381</pre>
+381
+382</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 372</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 373</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_update_state'>update_state</span><span class='lparen'>(</span><span class='id identifier rubyid_state'>state</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_socket'>socket</span> <span class='op'>=</span> <span class='ivar'>@id_to_socket</span><span class='lbracket'>[</span><span class='id identifier rubyid_state'>state</span><span class='lbracket'>[</span><span class='symbol'>:id</span><span class='rbracket'>]</span><span class='rbracket'>]</span>
@@ -3458,12 +3458,12 @@ it for further I/O.</p>
       <pre class="lines">
 
 
-436
 437
-438</pre>
+438
+439</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 436</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 437</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_uploads_for'>uploads_for</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_with_uploads'>with_uploads</span> <span class='lbrace'>{</span> <span class='ivar'>@uploads</span><span class='op'>&amp;.</span><span class='op'>[]</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span> <span class='rbrace'>}</span>
@@ -3515,7 +3515,6 @@ it for further I/O.</p>
       <pre class="lines">
 
 
-688
 689
 690
 691
@@ -3523,10 +3522,11 @@ it for further I/O.</p>
 693
 694
 695
-696</pre>
+696
+697</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 688</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 689</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_watch'>watch</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_socket'>socket</span> <span class='op'>=</span> <span class='ivar'>@id_to_socket</span><span class='lbracket'>[</span><span class='id identifier rubyid_id'>id</span><span class='rbracket'>]</span>
@@ -3599,7 +3599,6 @@ write to the socket or wait for it to become writable.</p>
       <pre class="lines">
 
 
-547
 548
 549
 550
@@ -3611,10 +3610,11 @@ write to the socket or wait for it to become writable.</p>
 556
 557
 558
-559</pre>
+559
+560</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 547</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 548</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_write_http2_frames'>write_http2_frames</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='comma'>,</span> <span class='id identifier rubyid_frames'>frames</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_data'>data</span> <span class='op'>=</span> <span class='id identifier rubyid_frames'>frames</span><span class='period'>.</span><span class='id identifier rubyid_join'>join</span>
@@ -3693,12 +3693,12 @@ connection.</p>
       <pre class="lines">
 
 
-461
 462
-463</pre>
+463
+464</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 461</span>
+      <pre class="code"><span class="info file"># File 'lib/raptor/reactor.rb', line 462</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_writer_for'>writer_for</span><span class='lparen'>(</span><span class='id identifier rubyid_id'>id</span><span class='rparen'>)</span>
   <span class='ivar'>@id_to_writer</span><span class='lbracket'>[</span><span class='id identifier rubyid_id'>id</span><span class='rbracket'>]</span>
@@ -3713,7 +3713,7 @@ connection.</p>
 </div>
 
       <div id="footer">
-  Generated on Fri Jan  1 11:18:33 2027 by
+  Generated on Fri Jan  1 11:20:55 2027 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.49 (ruby-4.1.0).
 </div>
