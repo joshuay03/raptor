@@ -239,7 +239,7 @@ Raptor's Linux reforking promotes a warmed worker into a dedicated fork source. 
 
 ## What the current benchmarks show
 
-The README is the source of truth for versions, full tables and reproduction instructions. The current run compares Raptor 0.29.4, Puma 8.0.2 and Falcon 0.57.0 on Ruby 4.1 development revision `7a07e456e4` with YJIT on Linux. It uses ten workers, 120 HTTP/1.1 client connections, or 40 HTTP/2 connections with three streams each.
+The README is the source of truth for versions, full tables and reproduction instructions. The current run compares Raptor 0.29.5, Puma 8.2.1 and Falcon 0.58.0 on Ruby 4.2 development revision `d9dcaa1b2f` with YJIT on Linux. It uses ten workers, 120 HTTP/1.1 client connections, or 40 HTTP/2 connections with three streams each.
 
 Each case has three fresh-process samples, interleaved in seeded shuffled rounds. Each sample has a three-second warmup and a fifteen-second measurement. Throughput, p95 and resource figures are independent medians. The reported spread is half the observed range divided by the median, not a confidence interval.
 
@@ -251,19 +251,19 @@ CPU ms/request includes the master and descendants, including SSE event producti
 
 ### IO over HTTP/1.1
 
-With three fixed threads, Raptor delivers about 2.3–2.4 times Puma's throughput, with and without keep-alive. That comes with roughly 3.2–3.3 times the server CPU per successful request.
+With three fixed threads, Raptor delivers about twice Puma's throughput, with and without keep-alive. That comes with roughly three times the server CPU per successful request.
 
 With scaling enabled, their throughput and p95 are close. The keep-alive fixed-sixteen control is also close to both scaling results. Pool capacity changes the comparison substantially.
 
-Falcon leads the fresh-connection IO run. With keep-alive, Falcon and the larger threaded pools are roughly tied in throughput.
+Falcon leads both runs. It serves 25% more requests per second than scaling Raptor on fresh connections and 6% more with keep-alive.
 
 ### CPU over HTTP/1.1
 
-The CPU results are mixed. On fresh connections, fixed Raptor reaches 3.33k req/s against Puma's 3.27k. Scaling Raptor reaches 3.39k against 3.27k. Raptor leads throughput by about 2% and 4% respectively, but its p95 is higher in both modes.
+On fresh connections, Puma serves 4% more requests per second with three fixed threads and 12% more with scaling. Its p95 is lower in both modes.
 
-With keep-alive, fixed Puma leads throughput at 3.51k against Raptor's 3.12k, but Raptor has about 5% lower p95. Scaling Raptor leads at 3.02k against Puma's 2.94k, with about 22% lower p95. Puma uses less CPU per successful request in all four cases.
+With keep-alive, fixed Puma leads at 3.16k req/s against Raptor's 2.88k, with p95 of 54 ms against 49 ms. Scaling Raptor reaches 3.02k against Puma's 2.93k, with p95 of 46 ms against 60 ms. Puma uses less CPU per successful request in all four cases.
 
-Raptor's throughput spread is between ±0.3% and ±3.0% across these four cases.
+Raptor's throughput spread ranges from ±1.1% with scaling and keep-alive to ±9.6% with three fixed threads on fresh connections.
 
 ### The 64 KiB response
 
@@ -271,26 +271,26 @@ This scaling keep-alive case measures response transfer with a prebuilt body, wi
 
 | Metric | Raptor | Puma |
 | --- | --- | --- |
-| Successful req/s | 93.53k | 84.26k |
-| p95 | 3.71 ms | 3.94 ms |
-| CPU per successful request | 0.052 ms | 0.056 ms |
-| Peak aggregate PSS | 501.2 MiB | 1210.8 MiB |
+| Successful req/s | 80.71k | 76.97k |
+| p95 | 3.27 ms | 3.76 ms |
+| CPU per successful request | 0.058 ms | 0.055 ms |
+| Peak aggregate PSS | 473.1 MiB | 1291.8 MiB |
 
-Raptor serves about 11% more requests per second than Puma, with 6% lower p95, 7% less CPU per request and 59% less peak PSS. Throughput spread is ±1.0% for Raptor and ±0.5% for Puma. Falcon serves 97.44k req/s and uses less peak PSS than either threaded server. This result does not predict memory use for other response sizes or applications.
+Raptor serves about 5% more requests per second than Puma, with 13% lower p95 and 63% less peak PSS. Throughput spread is ±2.9% for Raptor and ±3.9% for Puma. Falcon serves 105.44k req/s and uses less peak PSS than either threaded server. This result does not predict memory use for other response sizes or applications.
 
 ### IO alongside SSE
 
 The harness opens twenty streams across the cluster, not two guaranteed streams on each worker. It keeps them connected while measuring ordinary IO requests. A stream without complete response headers after two seconds is counted as stalled and remains connected. Throughput counts successful ordinary requests only, not events or timed-out requests. Failure counts sum all three samples.
 
-With three fixed threads, native detached Raptor serves 3.16k req/s against Puma's 0.34k, about nine times the throughput. Puma records 57 timeouts and one stalled stream. Raptor's matched Enumerator control falls to 0.88k, with eight timeouts and one stalled stream. The control shows that the native result is not representative of running the same blocking streaming body on Raptor.
+With three fixed threads, native detached Raptor serves 3.47k req/s against Puma's 0.44k, nearly eight times the throughput. Puma records 34 timeouts and one stalled stream. Raptor's matched Enumerator control falls to 0.88k, with 35 timeouts. The control shows that the native result is not representative of running the same blocking streaming body on Raptor.
 
-With scaling enabled, native Raptor and Puma are effectively tied at 7.42k and 7.44k req/s, with similar p95. Raptor uses more CPU per successful request. Detached streaming frees application threads, but the benefit depends on how much thread capacity the rest of the workload needs.
+With scaling enabled, native Raptor and Puma are close at 8.48k and 8.24k req/s, with similar p95. Raptor uses more CPU per successful request. Detached streaming frees application threads, but the benefit depends on how much thread capacity the rest of the workload needs.
 
 ### HTTP/2 against Falcon
 
-On the CPU workload, Raptor reaches 3.35k–3.45k req/s against Falcon's 2.71k, a median throughput lead of about 24–27%. Its p95 is lower, but Falcon's throughput spread is ±28.6%, so the median comparison needs caution. Raptor uses slightly less CPU per successful request and has similar peak PSS.
+On the CPU workload, Raptor reaches 3.05k req/s with three fixed threads and 2.95k with scaling, against Falcon's 2.75k. Throughput spread is under ±1% for both Raptor modes and ±7.3% for Falcon. Raptor's p95 is 71 ms and 64 ms respectively, against Falcon's 132 ms.
 
-For IO, scaling Raptor leads at 8.46k against Falcon's 7.18k req/s, about 18% more throughput with 16% lower p95. Raptor uses 27% more CPU per successful request and 75% higher peak PSS at 928.8 MiB against 529.6 MiB. Its throughput spread is ±3.7%. With three fixed threads, Raptor falls behind at 1.55k req/s.
+For IO, Falcon leads at 9.21k req/s against scaling Raptor's 7.17k, with p95 of 21 ms against 29 ms. Scaling Raptor uses 37% more CPU per successful request and 29% higher peak PSS at 582.2 MiB against 451.5 MiB. Its throughput spread is ±6.4%. With three fixed threads, Raptor serves 1.80k req/s.
 
 These tests include TLS, multiplexing and flow control. Raptor's plain-TCP BPF path is not used for this TLS listener.
 
