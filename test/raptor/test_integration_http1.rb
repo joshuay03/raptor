@@ -1198,6 +1198,31 @@ module Raptor
       end
     end
 
+    def test_error_response_closes_the_body_when_preparation_fails
+      reader, writer = IO.pipe
+      body = Object.new
+      body.define_singleton_method(:to_path) { raise "path unavailable" }
+      body.define_singleton_method(:close) { writer.puts "closed" }
+      @options[:app] = proc do |env|
+        env[Rack::PATH_INFO] == "/" ? [200, {}, ["ready"]] : [200, {}, body]
+      end
+      @options[:on_error] = proc {}
+
+      with_server do |uri|
+        ["HTTP/1.0", "HTTP/1.1"].each do |version|
+          response = with_timeout do
+            raw_request(uri, "GET /file #{version}\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n")
+          end
+
+          assert_match(%r{\AHTTP/1\.[01] 500 }, response)
+          assert_equal "closed\n", with_timeout { reader.gets }
+        end
+      end
+    ensure
+      reader&.close
+      writer&.close
+    end
+
     def test_error_response_does_not_replace_streamed_output
       body = proc do |stream|
         stream.write("partial")

@@ -544,11 +544,12 @@ module Raptor
     # @param body [Object] the response body
     # @param http_version [String] "HTTP/1.1" or "HTTP/1.0"
     # @param tunnel [Boolean] whether body bytes belong to a CONNECT tunnel
+    # @yield before writing response output
     # @return [void]
     # @raise [TypeError] if the body responds to none of `each`, `to_ary`, or `to_path`
     #
-    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version, ?tunnel: bool) -> void
-    def write_full_response: (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version, ?tunnel: bool) -> void
+    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version, ?tunnel: bool) ?{ () -> void } -> void
+    def write_full_response: (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version, ?tunnel: bool) ?{ () -> void } -> void
 
     # Returns the byte length of the body when it can be determined
     # upfront (array or file), otherwise nil.

@@ -832,11 +832,17 @@ module Raptor
           else
             streaming = body.respond_to?(:call) && !body.respond_to?(:each)
             keep_alive = (hijacked || streaming) ? false : keep_alive?(rack_env, request_count)
-            if keep_alive && !no_body && rack_env[Rack::SERVER_PROTOCOL] == HTTP_10 &&
-                !headers[Rack::CONTENT_LENGTH] && !calculate_content_length(body)
-              keep_alive = false
+            begin
+              if keep_alive && !no_body && rack_env[Rack::SERVER_PROTOCOL] == HTTP_10 &&
+                  !headers[Rack::CONTENT_LENGTH] && !calculate_content_length(body)
+                keep_alive = false
+              end
+              response_size = response_size(headers, body) if @access_log_io && !hijacked
+            rescue Exception
+              body.close if body.respond_to?(:close)
+              raise
             end
-            response_size = response_size(headers, body) if @access_log_io && !hijacked
+
             write_response(socket, rack_env, status, headers, body, keep_alive: keep_alive) do
               response_started = true
             end
@@ -1116,7 +1122,7 @@ module Raptor
     # @return [void]
     #
     # @rbs (TCPSocket socket, Hash[String, untyped] env, Integer status, Hash[String, String | Array[String]] headers, untyped body, ?keep_alive: bool) ?{ () -> void } -> void
-    def write_response(socket, env, status, headers, body, keep_alive: false)
+    def write_response(socket, env, status, headers, body, keep_alive: false, &)
       validate_status(status)
       response_hijack = headers.is_a?(Hash) ? headers[Rack::RACK_HIJACK] : nil
       headers = normalize_headers(headers)
@@ -1140,18 +1146,19 @@ module Raptor
 
       corked = !keep_alive && !body.respond_to?(:to_ary) && !no_body && !response_hijack
       cork_socket(socket) if corked
-      yield if block_given?
 
       if response_hijack
+        yield if block_given?
         write_hijacked_response(socket, response, headers, response_hijack)
       elsif no_body
         unless no_entity_body || headers.key?(Rack::CONTENT_LENGTH)
           length = calculate_content_length(body)
           headers[Rack::CONTENT_LENGTH] = length.to_s if length
         end
+        yield if block_given?
         write_no_body_response(socket, response, headers)
       else
-        write_full_response(socket, response, headers, body, http_version, tunnel: tunnel)
+        write_full_response(socket, response, headers, body, http_version, tunnel: tunnel, &)
       end
     ensure
       body.close if body.respond_to?(:close)
@@ -1312,14 +1319,16 @@ module Raptor
     # @param body [Object] the response body
     # @param http_version [String] "HTTP/1.1" or "HTTP/1.0"
     # @param tunnel [Boolean] whether body bytes belong to a CONNECT tunnel
+    # @yield before writing response output
     # @return [void]
     # @raise [TypeError] if the body responds to none of `each`, `to_ary`, or `to_path`
     #
-    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version, ?tunnel: bool) -> void
+    # @rbs (TCPSocket socket, String response, Hash[String, String | Array[String]] headers, untyped body, String http_version, ?tunnel: bool) ?{ () -> void } -> void
     def write_full_response(socket, response, headers, body, http_version, tunnel: false)
       if body.respond_to?(:call) && !body.respond_to?(:each)
         HttpParser.format_headers(response, headers)
         response << "\r\n"
+        yield if block_given?
         socket_write(socket, response)
         uncork_socket(socket)
         body.call(socket)
@@ -1346,10 +1355,14 @@ module Raptor
       response << "\r\n"
 
       if body.respond_to?(:to_path) && (path = body.to_path) && File.readable?(path)
+        yield if block_given?
         write_file_body(socket, response, path, content_length, use_chunked)
       elsif body.respond_to?(:to_ary)
-        write_array_body(socket, response, body.to_ary, use_chunked)
+        array = body.to_ary
+        yield if block_given?
+        write_array_body(socket, response, array, use_chunked)
       elsif body.respond_to?(:each)
+        yield if block_given?
         write_enumerable_body(socket, response, body, use_chunked, content_length)
       else
         raise TypeError, "body must respond to each, to_ary, or to_path"
