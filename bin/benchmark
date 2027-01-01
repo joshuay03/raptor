@@ -19,9 +19,6 @@ OptionParser.new do |opts|
   opts.on("--output PATH.json", "Save metadata and samples (default: tmp/benchmark[-fast|-filtered].json)") do |path|
     options[:output] = path
   end
-  opts.on("--update-servers", "Update Puma and Falcon before benchmarking; otherwise use the bundle as locked") do
-    options[:update_servers] = true
-  end
   opts.on("--update-readme", "Replace the README's (Micro) Benchmarks section with the results") do
     options[:update_readme] = true
   end
@@ -40,8 +37,11 @@ unless File.exist?("/.dockerenv")
   exec(File.expand_path("dev", __dir__), "bin/#{File.basename(__FILE__)}", *ARGV)
 end
 
-system("bundle", "update", "puma", "falcon", exception: true) if options[:update_servers]
-system("bundle", "install", exception: true) unless options[:update_servers]
+if options[:list]
+  system("bundle", "install", exception: true)
+else
+  system("bundle", "update", "--all", exception: true)
+end
 
 require "bundler/setup"
 
